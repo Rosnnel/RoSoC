@@ -1,9 +1,15 @@
 `timescale 1ns / 1ps
 
-module BasicRV32I(clk,reset, RA0);
+module MMIORV32I(clk,reset,PREADY,PRDATA,PSELx,PENABLE,PWRITE,
+PADDR,PWDATA,PSTRB);
 
-    input clk,reset;
-    output [31:0]  RA0;
+    input clk,reset,PREADY;
+    input [31:0]PRDATA;
+    output [31:0] PWDATA;
+    output [15:0]PADDR;
+    output [3:0] PSTRB;
+    output [1:0]PSELx;
+    output PENABLE,PWRITE;
 
     //Program Counter 
     reg [31:0] NextPC;
@@ -47,10 +53,10 @@ module BasicRV32I(clk,reset, RA0);
     ////////////////////////
 
     //Register File
-    wire [31:0] Source1, Source2, WriteData,RegDebugg1, RegDebugg2;
+    wire [31:0] Source1, Source2, WriteData;
     RegisterBank #(.Width(32), .NREGS(32)) REGBANK
     (.clk(clk),.RegWr(RegWr),.RS1(RS1),.RS2(RS2),.RD(RD),.WriteData(WriteData),
-    .Source1(Source1), .Source2(Source2),.RegDebugg1(RegDebugg1),.DebuggAddr1(5'd10));
+    .Source1(Source1), .Source2(Source2));
     ////////////////////////
 
     //NextPc Logic
@@ -127,25 +133,27 @@ module BasicRV32I(clk,reset, RA0);
     (.IN1(MUX1OUT), .IN2(MUX4OUT), .Sel(OpDecoded), .OUT(ALUOUT));
     ////////////////////////
 
-    //Data Memory
-    wire MemBusy,WriteSignal;
-	 wire [11:0]word_addr;
-    wire [31:0] MemRD,MemWRAligned,ram_q;
+    //LSU Interface
+    wire LSUBusy,WriteMem,APBStart,APBWr,APBRd,APBBusy,APBSel;
+	wire [15:0]word_addr;
+    wire [3:0] APBStrb;
+    wire [31:0] LSURD,LSUWRAligned,MemRdData,APBDataReceived;
 
-	assign StallFlg = MemBusy;
+	assign StallFlg = LSUBusy;
  
-    RAMController RAMController
-	 (.clk(clk),.reset(reset),.MemRD(MemRD),.MemWR(Source2),.MemAddr(ALUOUT),.MemEn(MemEn),
-    .StartRD(StartRD),.StartWR(StartWR),.MemBusy(MemBusy),.Size(size),.Sign(sign),
-    .WriteSignal(WriteSignal),.word_addr(word_addr),.ram_q(ram_q),.MemWRAligned(MemWRAligned));
+    LoadStoreUnit LSU(.clk(clk),.reset(reset),.LSURD(LSURD),.WRData(Source2),.Addr(ALUOUT),.MemEn(MemEn),
+    .StartRD(StartRD),.StartWR(StartWR),.LSUBusy(LSUBusy),.Size(size),.Sign(sign),.WriteMem(WriteMem),
+    .word_addr(word_addr),.RDData(MemRdData),.LSUWRAligned(LSUWRAligned),.APBStart(APBStart),
+    .APBStrb(APBStrb),
+    .APBWr(APBWr),.APBRd(APBRd),.APBBusy(APBBusy),.APBDataReceived(APBDataReceived),.APBSel(APBSel));
 
-    RAMmem RAMmem(.clk(clk),.WriteSignal(WriteSignal),.MemWRAligned(MemWRAligned),
-    .word_addr(word_addr),.ram_q(ram_q));
-	 /*
-    DataMemory DataMemory
-    (.clk(clk),.reset(reset),.MemRD(MemRD),.MemWR(Source2),.MemAddr(ALUOUT),.MemEn(MemEn),
-    .StartRD(StartRD),.StartWR(StartWR),.MemBusy(MemBusy),.Size(size),.Sign(sign));
-    */
+    RAMmem RAMmem(.clk(clk),.WriteSignal(WriteMem),.WriteMem(LSUWRAligned),
+    .word_addr(word_addr),.MemRdData(MemRdData));
+
+    APBRequester #(.DataWidth(32),.AddrWidth(16),.Slaves(2)) APBReq
+    (.PCLK(clk),.reset(reset),.Start(APBStart),.RD(APBRd),.WR(APBWr),.Addr(word_addr),.Sel(APBSel),
+    .SendData(LSUWRAligned),.Strb(APBStrb),.PREADY(PREADY),.PRDATA(PRDATA),.PSELx(PSELx),.PENABLE(PENABLE),
+    .PWRITE(PWRITE),.PADDR(PADDR),.PWDATA(PWDATA),.PSTRB(PSTRB),.DataReceived(APBDataReceived),.Busy(APBBusy));
 
     ////////////////////////
 
@@ -154,13 +162,11 @@ module BasicRV32I(clk,reset, RA0);
     always@(*)  //MUX2
     begin
         case(SELMux2)
-            1'b0: MUX2OUT = MemRD;
+            1'b0: MUX2OUT = LSURD;
             default: MUX2OUT = ALUOUT;
         endcase
     end
 
     assign WriteData = MUX2OUT;   
-
-	assign RA0 = RegDebugg1;
     
 endmodule
