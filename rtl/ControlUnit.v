@@ -198,13 +198,13 @@ begin
         begin
             RegWr = 1'b1;
             SELMux1 = 2'b00;
-            ALUOp = 3'b001;
+            ALUOp = 3'b100;
             SELMux2 = 1'b1;
             RD = 1'b0;
             WR = 1'b0;
             sign = 1'b1;
             size = 2'b00; 
-            SELMux4 = 2'b10;
+            SELMux4 = 2'b00;
             PCOp = 4'b0111;
             MemEn = 1'b0;
         end                

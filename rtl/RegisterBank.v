@@ -21,8 +21,21 @@ module RegisterBank #(parameter Width = 32, NREGS = 32)
 
     always @(*)
     begin
-        Source1 = (RS1 == 0) ? 0 : REGFILE[RS1];
-        Source2 = (RS2 == 0) ? 0 : REGFILE[RS2];
+        if (RS1 == 0)
+            Source1 = 0;
+        else if (RegWr && (RD == RS1) && (RD != 0))
+            Source1 = WriteData;
+        else
+            Source1 = REGFILE[RS1];
+    end
+    always@(*)
+    begin
+        if (RS2 == 0)
+            Source2 = 0;
+        else if (RegWr && (RD == RS2) && (RD != 0))
+            Source2 = WriteData;
+        else
+            Source2 = REGFILE[RS2];
     end
 
 endmodule
