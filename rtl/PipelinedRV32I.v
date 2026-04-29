@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-module MMIORV32I(clk,reset,PREADY,PRDATA,PSELx,PENABLE,PWRITE,
+module PipelinedRV32I(clk,reset,PREADY,PRDATA,PSELx,PENABLE,PWRITE,
 PADDR,PWDATA,PSTRB);
 
     input clk,reset,PREADY;
@@ -10,6 +10,8 @@ PADDR,PWDATA,PSTRB);
     output [3:0] PSTRB;
     output [1:0]PSELx;
     output PENABLE,PWRITE;
+
+    //ID Stage
 
     //Program Counter 
     reg [31:0] NextPC;
@@ -51,11 +53,13 @@ PADDR,PWDATA,PSTRB);
     (.OpCode(OpCode),.Funct3(Funct3),.RegWr(RegWr),.ALUOp(ALUOp),.PCOp(PCOp),.SELMux1(SELMux1),
     .RD(StartRD),.WR(StartWR),.MemEn(MemEn),.SELMux2(SELMux2),.size(size),.sign(sign),.SELMux4(SELMux4));
     ////////////////////////
-
+    
     //Register File
     wire [31:0] Source1, Source2, WriteData;
+    reg EXMEMRegWr;
+    reg [4:0]EXMEMRD;
     RegisterBank #(.Width(32), .NREGS(32)) REGBANK
-    (.clk(clk),.RegWr(RegWr),.RS1(RS1),.RS2(RS2),.RD(RD),.WriteData(WriteData),
+    (.clk(clk),.RegWr(EXMEMRegWr),.RS1(RS1),.RS2(RS2),.RD(EXMEMRD),.WriteData(WriteData),
     .Source1(Source1), .Source2(Source2));
     ////////////////////////
 
@@ -101,37 +105,149 @@ PADDR,PWDATA,PSTRB);
     end
     ////////////////////////
 
+
+
+    /////IDtoEX Pipeline Registers
+    reg IDEXRegWr,IDEXStartRD,IDEXStartWR,IDEXMemEn,IDEXsign,IDEXSELMux2,IDEXFunct7;
+    reg [1:0]IDEXSELMux1,IDEXSELMux4,IDEXsize;
+    reg [2:0]IDEXALUOp,IDEXFunct3;
+    reg [4:0]IDEXRS1,IDEXRS2,IDEXRD;
+    reg [11:0]IDEXImm1,IDEXImm2;
+    reg [19:0]IDEXImm4;
+    reg [31:0]IDEXSource1,IDEXSource2,IDEXCurrentPC,IDEXNextPC;
+
+    always@(posedge clk or posedge reset)
+    begin
+        if (reset)
+        begin
+            IDEXRegWr <= 0;
+            IDEXFunct7 <= 0;
+            IDEXFunct3 <= 0;
+            IDEXALUOp <= 0;
+            IDEXSELMux1 <= 0;
+            IDEXSELMux2 <= 0;
+            IDEXStartRD <= 0;
+            IDEXStartWR <= 0;
+            IDEXMemEn <= 0;
+            IDEXsize <= 0;
+            IDEXsign <= 0;
+            IDEXSELMux4 <= 0;
+            IDEXRS1 <= 0;
+            IDEXRS2 <= 0;
+            IDEXRD <= 0;
+            IDEXImm1 <= 0;
+            IDEXImm2 <= 0;
+            IDEXImm4 <= 0;
+            IDEXCurrentPC <= 0;
+            IDEXNextPC <= 0; 
+            IDEXSource2 <= 0; 
+            IDEXSource1 <= 0;
+        end
+        else if (!StallFlg)
+        begin
+            IDEXRegWr <= RegWr;
+            IDEXFunct7 <= Funct7;
+            IDEXFunct3 <= Funct3;
+            IDEXALUOp <= ALUOp;
+            IDEXSELMux1 <= SELMux1;
+            IDEXSELMux2 <= SELMux2;
+            IDEXStartRD <= StartRD;
+            IDEXStartWR <= StartWR;
+            IDEXMemEn <= MemEn;
+            IDEXsize <= size;
+            IDEXsign <= sign;
+            IDEXSELMux4 <= SELMux4;
+            IDEXRS1 <= RS1;
+            IDEXRS2 <= RS2;
+            IDEXRD <= RD;
+            IDEXImm1 <= Imm1;
+            IDEXImm2 <= Imm2;
+            IDEXImm4 <= Imm4;
+            IDEXCurrentPC <= CurrentPC;
+            IDEXNextPC <= NextPCAdder;    
+            IDEXSource2 <= Source2; 
+            IDEXSource1 <= Source1;       
+        end
+    end
+
+    ////EX Stage
+
     //ALU Logic
     reg [31:0]MUX1OUT,MUX4OUT;
     always@(*)  //MUX1
     begin
-        case(SELMux1)
-            2'b00: MUX1OUT = Source2;
-            2'b01: MUX1OUT = {{20{Imm1[11]}},Imm1[11:0]};
-            2'b10: MUX1OUT = {{20{Imm2[11]}},Imm2[11:0]};
-            2'b11: MUX1OUT = {Imm4[19:0],12'b0};
-            default: MUX1OUT = Source2;
+        case(IDEXSELMux1)
+            2'b00: MUX1OUT = IDEXSource2;
+            2'b01: MUX1OUT = {{20{IDEXImm1[11]}},IDEXImm1[11:0]};
+            2'b10: MUX1OUT = {{20{IDEXImm2[11]}},IDEXImm2[11:0]};
+            2'b11: MUX1OUT = {IDEXImm4[19:0],12'b0};
+            default: MUX1OUT = IDEXSource2;
         endcase
     end
 
     always@(*)  //MUX4
     begin
-        case(SELMux4)
-            2'b00: MUX4OUT = NextPC;
-            2'b01: MUX4OUT = Source1;
-            2'b10: MUX4OUT = CurrentPC;
-            default: MUX4OUT = Source1;
+        case(IDEXSELMux4)
+            2'b00: MUX4OUT = IDEXNextPC;
+            2'b01: MUX4OUT = IDEXSource1;
+            2'b10: MUX4OUT = IDEXCurrentPC;
+            default: MUX4OUT = IDEXSource1;
         endcase
     end
 
     wire [3:0] OpDecoded;
     ALUDecoder ALUDecoder
-    (.ALUOp(ALUOp),.Funct3(Funct3),.Funct7(Funct7),.OpDecoded(OpDecoded));
+    (.ALUOp(IDEXALUOp),.Funct3(IDEXFunct3),.Funct7(IDEXFunct7),.OpDecoded(OpDecoded));
 
     wire [31:0] ALUOUT;
     ALU #(.Width(32))ALU 
     (.IN1(MUX1OUT), .IN2(MUX4OUT), .Sel(OpDecoded), .OUT(ALUOUT));
     ////////////////////////
+
+
+
+
+    //EXtoMEM Pipeline Registers
+    reg EXMEMStartRD,EXMEMStartWR,EXMEMMemEn,EXMEMsign,EXMEMSELMux2;
+    reg [1:0]EXMEMsize;
+    reg [4:0]EXMEMRS1,EXMEMRS2;
+    reg [31:0]EXMEMSource2,EXMEMALUOUT;
+
+    always@(posedge clk or posedge reset)
+    begin
+        if(reset)
+        begin
+            EXMEMRegWr <= 0;
+            EXMEMStartRD <= 0;
+            EXMEMStartWR <= 0;
+            EXMEMMemEn <= 0;
+            EXMEMsize <= 0;
+            EXMEMsign <= 0;
+            EXMEMSELMux2 <= 0;
+            EXMEMRS1 <= 0;
+            EXMEMRS2 <= 0;
+            EXMEMRD <= 0;
+            EXMEMSource2 <= 0;
+            EXMEMALUOUT <= 0;
+        end
+        else if (!StallFlg)
+         begin
+            EXMEMRegWr <= IDEXRegWr;
+            EXMEMStartRD <= IDEXStartRD;
+            EXMEMStartWR <= IDEXStartWR;
+            EXMEMMemEn <= IDEXMemEn;
+            EXMEMsize <= IDEXsize;
+            EXMEMsign <= IDEXsign;
+            EXMEMSELMux2 <= IDEXSELMux2;
+            EXMEMRS1 <= IDEXRS1;
+            EXMEMRS2 <= IDEXRS2;
+            EXMEMRD <= IDEXRD;
+            EXMEMSource2 <= IDEXSource2;
+            EXMEMALUOUT <= ALUOUT;
+        end
+    end
+
+    //MEM Stage
 
     //LSU Interface
     wire LSUBusy,WriteMem,APBStart,APBWr,APBRd,APBBusy,APBSel;
@@ -141,8 +257,8 @@ PADDR,PWDATA,PSTRB);
 
 	assign StallFlg = LSUBusy;
  
-    LoadStoreUnit LSU(.clk(clk),.reset(reset),.LSURD(LSURD),.WRData(Source2),.Addr(ALUOUT),.MemEn(MemEn),
-    .StartRD(StartRD),.StartWR(StartWR),.LSUBusy(LSUBusy),.Size(size),.Sign(sign),.WriteMem(WriteMem),
+    LoadStoreUnit LSU(.clk(clk),.reset(reset),.LSURD(LSURD),.WRData(EXMEMSource2),.Addr(EXMEMALUOUT),.MemEn(EXMEMMemEn),
+    .StartRD(EXMEMStartRD),.StartWR(EXMEMStartWR),.LSUBusy(LSUBusy),.Size(EXMEMsize),.Sign(EXMEMsign),.WriteMem(WriteMem),
     .word_addr(word_addr),.RDData(MemRdData),.LSUWRAligned(LSUWRAligned),.APBStart(APBStart),
     .APBStrb(APBStrb),
     .APBWr(APBWr),.APBRd(APBRd),.APBBusy(APBBusy),.APBDataReceived(APBDataReceived),.APBSel(APBSel));
@@ -161,9 +277,9 @@ PADDR,PWDATA,PSTRB);
     reg [31:0] MUX2OUT;
     always@(*)  //MUX2
     begin
-        case(SELMux2)
+        case(EXMEMSELMux2)
             1'b0: MUX2OUT = LSURD;
-            default: MUX2OUT = ALUOUT;
+            default: MUX2OUT = EXMEMALUOUT;
         endcase
     end
 

@@ -1,11 +1,11 @@
-# RoSoC · MMIO RV32I
+# RoSoC · RoSCore V1 · RoSoC V1
 
-Una vez se dispone de instrucciones de carga y almacenamiento, es posible utilizar la misma ruta de datos para intercambiar información con dispositivos externos. Para ello se asignan direcciones a los registros de los periféricos. Al ejecutar una escritura, la dirección calculada determina el dispositivo al cual se envía la información. La duración de este acceso depende del tiempo requerido por el dispositivo para atender la solicitud.
+Al integrar el procesador con el módulo de entradas y salidas digitales y el temporizador, cada periférico debe reconocer cuándo la solicitud va dirigida a uno de sus registros. Para ello, el solicitante APB selecciona el periférico y conserva la información de la transferencia hasta recibir la respuesta. De esta manera es posible modificar la dirección de los pines y posteriormente escribir el dato que se desea presentar en las salidas.
 
-Para seguir el acceso desde el procesador hasta la memoria o el periférico conviene identificar primero la descripción superior y luego las instancias que reciben la dirección y la señal de escritura. El archivo [**MMIORV32I.v**](rtl/MMIORV32I.v) permite localizar el procesador en este conjunto de 16 archivos RTL.
+Para seguir el acceso desde el procesador hasta la memoria o el periférico conviene identificar primero la descripción superior y luego las instancias que reciben la dirección y la señal de escritura. El archivo [**RoSCore_V1.v**](rtl/RoSCore_V1.v) permite localizar el procesador en este conjunto de 17 archivos RTL.
 
 ## Procedencia
 
-La referencia del 2026-04-10 corresponde a una copia conservada. La documentación y la organización por módulos se incorporaron al reconstruir el historial. Esta etiqueta sirve para estudiar las diferencias entre descripciones. Las pruebas reproducibles se encuentran en la [edición V7.03](https://github.com/Rosnnel/RoSoC/tree/main).
+La referencia del 2026-04-29 corresponde a una copia conservada. La documentación y la organización por módulos se incorporaron al reconstruir el historial. Esta etiqueta sirve para estudiar las diferencias entre descripciones. Las pruebas reproducibles se encuentran en la [edición V7.03](https://github.com/Rosnnel/RoSoC/tree/main).
 
 [Etapas de diseño](https://github.com/Rosnnel/RoSoC/blob/main/HISTORIA.md) · [Condiciones de uso](LICENSE). Los permisos anteriores sobre módulos publicados de manera independiente conservan su alcance.

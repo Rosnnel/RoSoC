@@ -1,4 +1,4 @@
-module TOP(clk,reset,GPIOINOUT);
+module RoSoC_V1(clk,reset,GPIOINOUT);
 
     input clk,reset;
 	 
@@ -13,7 +13,7 @@ module TOP(clk,reset,GPIOINOUT);
 
     reg[31:0] PRDATA,PREADY;
 
-    MMIORV32I MMIORV32I(.clk(clk),.reset(reset),.PREADY(PREADY),.PRDATA(PRDATA),.PSELx(PSELx),
+    RoSCore_V1 CORE(.clk(clk),.reset(reset),.PREADY(PREADY),.PRDATA(PRDATA),.PSELx(PSELx),
     .PENABLE(PENABLE),.PWRITE(PWRITE),.PADDR(PADDR),.PWDATA(PWDATA),.PSTRB(PSTRB));
 
     //Peripheral 1
