@@ -1,24 +1,69 @@
-module TimerModule #(parameter CONTROLADDR = 16'h040b, VALUEADDR = 16'h040c, LIMITADDR = 16'h040d)
+module TimerModule #(parameter TIMER1CONTROLADDR = 16'h040c,
+                     TIMER1VALUEADDR   = 16'h040d,
+                     TIMER1LIMITADDR   = 16'h040e,
+                     TIMER2CONTROLADDR = 16'h040f,
+                     TIMER2VALUEADDR   = 16'h0410,
+                     TIMER2LIMITADDR   = 16'h0411)
 (clk,reset,RespReady,Address,ReceivedData,ResponseData,Busy,RdWr);
+
+    /*
+    Este periférico implementa dos Timers independientes accesibles mediante
+    transacciones APB/MMIO.
+
+    Cada Timer posee 3 registros:
+    
+    CONTROL:
+        Bit[0] = Enable Timer
+        1 -> Timer comienza a contar
+        0 -> Timer detenido
+
+    VALUE:
+        Valor actual del contador.
+        Puede escribirse para reiniciar el conteo.
+
+    LIMIT:
+        Valor máximo hasta donde cuenta el Timer. al llegar al maximo se enclava 
+        el contador y se detiene.
+
+    TIMER 1
+    0x040B -> CONTROL
+    0x040C -> VALUE
+    0x040D -> LIMIT
+
+    TIMER 2
+    0x040E -> CONTROL
+    0x040F -> VALUE
+    0x0410 -> LIMIT
+
+    */
 
     input clk,reset,RdWr,Busy;
     input [31:0] ReceivedData;
     input [15:0] Address;
+
     output reg [31:0] ResponseData;
     output reg RespReady;
 
-    reg [31:0] TimerControl,TimerValue,TimerLimit;
+    reg [31:0] Timer1Control,Timer1Value,Timer1Limit;
+    reg [31:0] Timer2Control,Timer2Value,Timer2Limit;
 
-    localparam Idle = 3'b000,
-                WrControl = 3'b001,
-                RdControl = 3'b010,
-                WrValue = 3'b011,
-                RdValue = 3'b100,
-                WrLimit = 3'b101,
-                RdLimit = 3'b110,
-                Return = 3'b111;
-    
-    reg [2:0] CS,NS;
+    localparam Idle           = 4'b0000,
+               WrT1Control    = 4'b0001,
+               RdT1Control    = 4'b0010,
+               WrT1Value      = 4'b0011,
+               RdT1Value      = 4'b0100,
+               WrT1Limit      = 4'b0101,
+               RdT1Limit      = 4'b0110,
+               WrT2Control    = 4'b0111,
+               RdT2Control    = 4'b1000,
+               WrT2Value      = 4'b1001,
+               RdT2Value      = 4'b1010,
+               WrT2Limit      = 4'b1011,
+               RdT2Limit      = 4'b1100,
+               Return         = 4'b1101;
+
+    reg [3:0] CS,NS;
+
     always@(posedge clk or posedge reset)
     begin
         if(reset)
@@ -30,63 +75,103 @@ module TimerModule #(parameter CONTROLADDR = 16'h040b, VALUEADDR = 16'h040c, LIM
     always@(*)
     begin
         case(CS)
+
             Idle:
             begin
-                if(Busy && !RdWr && Address == CONTROLADDR)
-                    NS = RdControl;
-                else if(Busy && RdWr && Address == CONTROLADDR)
-                    NS = WrControl;
-                else if(Busy && !RdWr && Address == VALUEADDR)
-                    NS = RdValue;
-                else if(Busy && RdWr && Address == VALUEADDR)
-                    NS = WrValue;
-                else if(Busy && !RdWr && Address == LIMITADDR)
-                    NS = RdLimit;
-                else if(Busy && RdWr && Address == LIMITADDR)
-                    NS = WrLimit;
+                // TIMER 1
+                if(Busy && !RdWr && Address == TIMER1CONTROLADDR)
+                    NS = RdT1Control;
+                else if(Busy && RdWr && Address == TIMER1CONTROLADDR)
+                    NS = WrT1Control;
+
+                else if(Busy && !RdWr && Address == TIMER1VALUEADDR)
+                    NS = RdT1Value;
+                else if(Busy && RdWr && Address == TIMER1VALUEADDR)
+                    NS = WrT1Value;
+
+                else if(Busy && !RdWr && Address == TIMER1LIMITADDR)
+                    NS = RdT1Limit;
+                else if(Busy && RdWr && Address == TIMER1LIMITADDR)
+                    NS = WrT1Limit;
+
+                // TIMER 2
+                else if(Busy && !RdWr && Address == TIMER2CONTROLADDR)
+                    NS = RdT2Control;
+                else if(Busy && RdWr && Address == TIMER2CONTROLADDR)
+                    NS = WrT2Control;
+
+                else if(Busy && !RdWr && Address == TIMER2VALUEADDR)
+                    NS = RdT2Value;
+                else if(Busy && RdWr && Address == TIMER2VALUEADDR)
+                    NS = WrT2Value;
+
+                else if(Busy && !RdWr && Address == TIMER2LIMITADDR)
+                    NS = RdT2Limit;
+                else if(Busy && RdWr && Address == TIMER2LIMITADDR)
+                    NS = WrT2Limit;
+
                 else
                     NS = Idle;
             end
-            RdControl:
+
+            WrT1Control:
                 NS = Return;
-            WrControl:
+
+            RdT1Control:
                 NS = Return;
-            RdValue:
+
+            WrT1Value:
                 NS = Return;
-            WrValue:
+
+            RdT1Value:
                 NS = Return;
-            RdLimit:
+
+            WrT1Limit:
                 NS = Return;
-            WrLimit:
+
+            RdT1Limit:
                 NS = Return;
+
+            WrT2Control:
+                NS = Return;
+
+            RdT2Control:
+                NS = Return;
+
+            WrT2Value:
+                NS = Return;
+
+            RdT2Value:
+                NS = Return;
+
+            WrT2Limit:
+                NS = Return;
+
+            RdT2Limit:
+                NS = Return;
+
             Return:
                 NS = Idle;
+
             default:
                 NS = Idle;
+
         endcase
     end
 
     always@(*)
     begin
         case(CS)
+
             Idle:
                 RespReady = 1'b0;
-            RdControl:
-                RespReady = 1'b0;
-            WrControl:
-                RespReady = 1'b0;
-            RdValue:
-                RespReady = 1'b0;
-            WrValue:
-                RespReady = 1'b0;
-            RdLimit:
-                RespReady = 1'b0;
-            WrLimit:
-                RespReady = 1'b0;
+
             Return:
                 RespReady = 1'b1;
+
             default:
                 RespReady = 1'b0;
+
         endcase
     end
 
@@ -94,39 +179,82 @@ module TimerModule #(parameter CONTROLADDR = 16'h040b, VALUEADDR = 16'h040c, LIM
     begin
         if(reset)
         begin
-            TimerControl <= 32'b0;
-            TimerValue <= 32'b0;
-            TimerLimit <= 32'b0;
+            Timer1Control <= 32'b0;
+            Timer1Value <= 32'b0;
+            Timer1Limit <= 32'b0;
+
+            Timer2Control <= 32'b0;
+            Timer2Value <= 32'b0;
+            Timer2Limit <= 32'b0;
         end
-        else if(CS == WrControl)
-            TimerControl <= ReceivedData;
-        else if(CS == WrValue)
-            TimerValue <= ReceivedData;
-        else if(CS == WrLimit)
-            TimerLimit <= ReceivedData;
-        else 
+        else
         begin
-            if(TimerControl == 32'h00000001)
+
+            // WRITES TIMER 1
+            if(CS == WrT1Control)
+                Timer1Control <= ReceivedData;
+
+            else if(CS == WrT1Value)
+                Timer1Value <= ReceivedData;
+
+            else if(CS == WrT1Limit)
+                Timer1Limit <= ReceivedData;
+
+            // WRITES TIMER 2
+            else if(CS == WrT2Control)
+                Timer2Control <= ReceivedData;
+
+            else if(CS == WrT2Value)
+                Timer2Value <= ReceivedData;
+
+            else if(CS == WrT2Limit)
+                Timer2Limit <= ReceivedData;
+
+            // TIMER 1 COUNT
+            if(Timer1Control == 32'h00000001)
             begin
-                if(TimerValue < TimerLimit)
-                    TimerValue <= TimerValue + 1;
-                else
-                    TimerValue <= TimerValue;
+                if(Timer1Value < Timer1Limit)
+                    Timer1Value <= Timer1Value + 1;
             end
+
+            // TIMER 2 COUNT
+            if(Timer2Control == 32'h00000001)
+            begin
+                if(Timer2Value < Timer2Limit)
+                    Timer2Value <= Timer2Value + 1;
+            end
+
         end
     end
 
     always@(*)
     begin
         case(CS)
-            RdControl:
-                ResponseData = TimerControl;
-            RdValue:
-                ResponseData = TimerValue;
-            RdLimit:
-                ResponseData = TimerLimit;
+
+            // TIMER 1
+            RdT1Control:
+                ResponseData = Timer1Control;
+
+            RdT1Value:
+                ResponseData = Timer1Value;
+
+            RdT1Limit:
+                ResponseData = Timer1Limit;
+
+            // TIMER 2
+            RdT2Control:
+                ResponseData = Timer2Control;
+
+            RdT2Value:
+                ResponseData = Timer2Value;
+
+            RdT2Limit:
+                ResponseData = Timer2Limit;
+
             default:
-                ResponseData = TimerValue;
+                ResponseData = 32'b0;
+
         endcase
     end
+
 endmodule
