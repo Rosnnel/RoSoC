@@ -8,7 +8,7 @@ PADDR,PWDATA,PSTRB);
     output [31:0] PWDATA;
     output [15:0]PADDR;
     output [3:0] PSTRB;
-    output [1:0]PSELx;
+    output [3:0]PSELx;
     output PENABLE,PWRITE;
 
     //ID Stage
@@ -307,7 +307,8 @@ PADDR,PWDATA,PSTRB);
     //MEM Stage
 
     //LSU Interface
-    wire WriteMem,APBStart,APBWr,APBRd,APBBusy,APBSel;
+    wire WriteMem,APBStart,APBWr,APBRd,APBBusy;
+    wire [1:0]APBSel;
 	wire [15:0]word_addr;
     wire [3:0] APBStrb;
     wire [31:0] LSURD,LSUWRAligned,MemRdData,APBDataReceived;
@@ -321,7 +322,7 @@ PADDR,PWDATA,PSTRB);
     RAMmem RAMmem(.clk(clk),.WriteSignal(WriteMem),.WriteMem(LSUWRAligned),
     .word_addr(word_addr),.MemRdData(MemRdData));
 
-    APBRequester #(.DataWidth(32),.AddrWidth(16),.Slaves(2)) APBReq
+    APBRequester #(.DataWidth(32),.AddrWidth(16),.Slaves(4)) APBReq
     (.PCLK(clk),.reset(reset),.Start(APBStart),.RD(APBRd),.WR(APBWr),.Addr(word_addr),.Sel(APBSel),
     .SendData(LSUWRAligned),.Strb(APBStrb),.PREADY(PREADY),.PRDATA(PRDATA),.PSELx(PSELx),.PENABLE(PENABLE),
     .PWRITE(PWRITE),.PADDR(PADDR),.PWDATA(PWDATA),.PSTRB(PSTRB),.DataReceived(APBDataReceived),.Busy(APBBusy));
@@ -366,7 +367,7 @@ PADDR,PWDATA,PSTRB);
     // STORE DATA (RS2 hacia memoria)
     always@(*)  
     begin
-        if (IDEXStartWR && EXWBRegWr && UsesRS2 && (EXWBRD != 5'd0) && (EXWBRD == IDEXRS2))
+        if (IDEXStartWR && EXWBRegWr && (EXWBRD != 5'd0) && (EXWBRD == IDEXRS2))
             EXFWMux3Sel = 1'b1;
         else
             EXFWMux3Sel = 1'b0;
@@ -393,5 +394,5 @@ PADDR,PWDATA,PSTRB);
             (EXWBRD == RS2))));
     
     assign StallFlg = LSUBusy || LoadUseHazard || BranchHazard;
-    
+
 endmodule

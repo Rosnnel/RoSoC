@@ -8,7 +8,7 @@ PADDR,PWDATA,PSTRB);
     output [31:0] PWDATA;
     output [15:0]PADDR;
     output [3:0] PSTRB;
-    output [1:0]PSELx;
+    output [3:0]PSELx;
     output PENABLE,PWRITE;
 
     //ID Stage
@@ -250,7 +250,8 @@ PADDR,PWDATA,PSTRB);
     //MEM Stage
 
     //LSU Interface
-    wire LSUBusy,WriteMem,APBStart,APBWr,APBRd,APBBusy,APBSel;
+    wire LSUBusy,WriteMem,APBStart,APBWr,APBRd,APBBusy;
+    wire [1:0]APBSel;   
 	wire [15:0]word_addr;
     wire [3:0] APBStrb;
     wire [31:0] LSURD,LSUWRAligned,MemRdData,APBDataReceived;
