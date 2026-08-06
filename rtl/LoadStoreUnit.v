@@ -13,7 +13,7 @@ APBWr,APBRd,APBBusy,APBDataReceived,APBSel);
     //////APB Interface
     output reg APBStart, APBWr, APBRd;
     output reg [3:0] APBStrb;
-    output reg APBSel;
+    output reg [1:0] APBSel;
     input APBBusy;
     input [31:0] APBDataReceived;
 
@@ -45,10 +45,14 @@ APBWr,APBRd,APBBusy,APBDataReceived,APBSel);
     
     always @(*) 
     begin
-        if (AddrReg >= 32'h1024 && AddrReg <= 32'h1028)
-            APBSel = 1'b0;
+        if (AddrReg >= 32'h1024 && AddrReg <= 32'h1028) //GPIO
+            APBSel = 2'b00;
+        else if (AddrReg >= 32'h1032 && AddrReg <= 32'h1040) //Timer
+            APBSel = 2'b01;
+        else if (AddrReg >= 32'h1044 && AddrReg <= 32'h1058) //MAC
+            APBSel = 2'b10;
         else
-            APBSel = 1'b1;
+            APBSel = 2'b11;
     end
 
     always@(*)
@@ -91,9 +95,9 @@ APBWr,APBRd,APBBusy,APBDataReceived,APBSel);
                     NS = MEMReadReq;
                 else if(MemEn && StartWR && !StartRD && ((Addr >= 32'h0) && (Addr <= 32'h1000)))
                     NS = MEMWriteReq;
-                else if(MemEn && StartWR && !StartRD && (Addr >= 32'h1024) && (Addr <= 32'h1040))
+                else if(MemEn && StartWR && !StartRD && (Addr >= 32'h1024) && (Addr <= 32'h1100))
                     NS = APBWrReq;
-                else if(MemEn && StartRD && !StartWR && (Addr >= 32'h1024) && (Addr <= 32'h1040))
+                else if(MemEn && StartRD && !StartWR && (Addr >= 32'h1024) && (Addr <= 32'h1100))
                     NS = APBRdReq;
                 else
                     NS = Idle;
@@ -131,7 +135,7 @@ APBWr,APBRd,APBBusy,APBDataReceived,APBSel);
         case(CS)
             Idle:
 				begin
-                    LSUBusy = (MemEn && (((Addr >= 32'h1024) && (Addr <= 32'h1040))||(Addr >= 32'h0) && (Addr <= 32'h1000))) ? 1'b1 : 1'b0;
+                    LSUBusy = (NS != Idle ) ? 1'b1 : 1'b0;
 				    WriteMem = 1'b0;
                     APBStart = 1'b0;
                     APBWr = 1'b0;
@@ -139,7 +143,7 @@ APBWr,APBRd,APBBusy,APBDataReceived,APBSel);
 				end
             MEMReadReq:
             begin
-                LSUBusy = (((Addr >= 32'h0) && (Addr <= 32'h1000)))? 1'b1 : 1'b0;
+                LSUBusy = 1'b1;
 				WriteMem = 1'b0;
                 APBStart = 1'b0;
                 APBWr = 1'b0;
@@ -155,7 +159,7 @@ APBWr,APBRd,APBBusy,APBDataReceived,APBSel);
             end
             MEMWriteReq:
             begin
-                LSUBusy = (((Addr >= 32'h0) && (Addr <= 32'h1000)))? 1'b1 : 1'b0;
+                LSUBusy =  1'b1;
 				WriteMem = 1'b1;
                 APBStart = 1'b0;
                 APBWr = 1'b0;

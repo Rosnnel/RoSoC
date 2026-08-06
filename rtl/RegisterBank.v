@@ -12,7 +12,7 @@ module RegisterBank #(parameter Width = 32, NREGS = 32)
 
     reg [Width-1:0] REGFILE [0:NREGS-1];
  
-    integer i;
+
     always @(posedge clk) 
     begin  
         if (RegWr && (RD != 0))
