@@ -1,12 +1,12 @@
+//SPDX-License-Identifier: LicenseRef-Rosnnel-Estudio-1.0
+//Copyright (c) 2025-2026 Rosnnel Moncada
+
 `timescale 1ns / 1ps
 `default_nettype none
 
-// APB front end used by the native peripherals.  The setup phase is latched
-// and the access phase remains active until the peripheral raises RespReady.
-module APBCompleter #(parameter DataWidth = 32,
-                      parameter AddrWidth = 16)
-(PCLK,reset,PSEL,PWRITE,PENABLE,RespReady,PSTRB,PWDATA,PADDR,PRDATA,
- PREADY,Address,ReceivedData,ResponseData,Busy,RdWr);
+module APBCompleter #(parameter DataWidth = 32, AddrWidth = 16)
+(PCLK,reset,PSEL,PWRITE,PENABLE,RespReady,PSTRB,PWDATA,PADDR,PRDATA,PREADY,
+ Address,ReceivedData,WriteStrobes,ResponseData,Busy,RdWr);
 
     localparam StrbWidth = DataWidth/8;
 
@@ -17,14 +17,13 @@ module APBCompleter #(parameter DataWidth = 32,
     output reg PREADY,Busy,RdWr;
     output reg [AddrWidth-1:0] Address;
     output reg [DataWidth-1:0] ReceivedData,PRDATA;
+    output reg [StrbWidth-1:0] WriteStrobes;
 
     localparam Idle    = 2'b00,
                RAccess = 2'b01,
                WAccess = 2'b10;
 
     reg [1:0] CS,NS;
-    reg CaptureRead,CaptureWrite,CaptureAddress;
-    integer ByteIndex;
 
     always@(posedge PCLK or posedge reset)
     begin
@@ -70,30 +69,19 @@ module APBCompleter #(parameter DataWidth = 32,
         PREADY = 1'b0;
         Busy = 1'b0;
         RdWr = 1'b0;
-        CaptureRead = 1'b0;
-        CaptureWrite = 1'b0;
-        CaptureAddress = 1'b0;
 
         case(CS)
-            Idle:
-            begin
-                CaptureRead = PSEL && !PENABLE && !PWRITE;
-                CaptureWrite = PSEL && !PENABLE && PWRITE;
-                CaptureAddress = PSEL && !PENABLE;
-            end
             RAccess:
             begin
-                PREADY = RespReady && PENABLE;
+                PREADY = PENABLE && RespReady;
                 Busy = 1'b1;
                 RdWr = 1'b0;
-                CaptureRead = 1'b1;
             end
             WAccess:
             begin
-                PREADY = RespReady && PENABLE;
+                PREADY = PENABLE && RespReady;
                 Busy = 1'b1;
                 RdWr = 1'b1;
-                CaptureWrite = 1'b1;
             end
             default:
             begin
@@ -109,32 +97,23 @@ module APBCompleter #(parameter DataWidth = 32,
         if(reset)
         begin
             Address <= {AddrWidth{1'b0}};
+            ReceivedData <= {DataWidth{1'b0}};
+            WriteStrobes <= {StrbWidth{1'b0}};
             PRDATA <= {DataWidth{1'b0}};
         end
         else
         begin
-            if(CaptureAddress)
+            if(CS == Idle && PSEL && !PENABLE)
                 Address <= PADDR;
-            if(CaptureRead)
-                PRDATA <= ResponseData;
-        end
-    end
 
-    always@(posedge PCLK or posedge reset)
-    begin
-        if(reset)
-            ReceivedData <= {DataWidth{1'b0}};
-        else if(CaptureWrite)
-        begin
-            for(ByteIndex=0; ByteIndex<StrbWidth; ByteIndex=ByteIndex+1)
+            if(CS == Idle && PSEL && !PENABLE && PWRITE)
             begin
-                if(PSTRB[ByteIndex])
-                    ReceivedData[ByteIndex*8 +: 8] <=
-                        PWDATA[ByteIndex*8 +: 8];
-                else
-                    ReceivedData[ByteIndex*8 +: 8] <=
-                        ResponseData[ByteIndex*8 +: 8];
+                ReceivedData <= PWDATA;
+                WriteStrobes <= PSTRB;
             end
+
+            if(CS == RAccess)
+                PRDATA <= ResponseData;
         end
     end
 
