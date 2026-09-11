@@ -21,8 +21,19 @@ WriteData, SourceData1, SourceData2);
 
     always@(*)
     begin
-        SourceData1 = (SourceRegister1 == 0) ? 0 : Registers[SourceRegister1];
-        SourceData2 = (SourceRegister2 == 0) ? 0 : Registers[SourceRegister2];
+        if(SourceRegister1 == 0)
+            SourceData1 = 0;
+        else if(WriteEnable && (DestinationRegister == SourceRegister1))
+            SourceData1 = WriteData;
+        else
+            SourceData1 = Registers[SourceRegister1];
+
+        if(SourceRegister2 == 0)
+            SourceData2 = 0;
+        else if(WriteEnable && (DestinationRegister == SourceRegister2))
+            SourceData2 = WriteData;
+        else
+            SourceData2 = Registers[SourceRegister2];
     end
 
 endmodule
