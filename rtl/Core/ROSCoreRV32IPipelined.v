@@ -419,8 +419,10 @@ module ROSCoreRV32IPipelined(
                        !RetireTrapRequest && !TrapValid;
 
     // Keep this name stable because the demonstration waveform exports it.
+    /* verilator lint_off UNUSEDSIGNAL */
     wire ProcessorStall=MemoryWait || LoadUseBubble || ExecuteFlush ||
                         RetireTrapRequest || TrapValid;
+    /* verilator lint_on UNUSEDSIGNAL */
 
     assign InstructionRequest=!reset && !TrapValid && !MemoryWait &&
                               !LoadUseBubble && !ExecuteFlush &&
