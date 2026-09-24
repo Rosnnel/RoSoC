@@ -2,7 +2,6 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`default_nettype none
 
 module MACModule #(
     parameter CTRLADDR       = 16'h0480,
@@ -195,4 +194,3 @@ module MACModule #(
 
 endmodule
 
-`default_nettype wire

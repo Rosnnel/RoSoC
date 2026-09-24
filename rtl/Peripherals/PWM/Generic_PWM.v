@@ -2,7 +2,6 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`default_nettype none
 
 module Generic_PWM #(parameter NPWM = 5,Resolution = 8)
 (clk,reset,Enable,Prescaler,DC_bus,PWMOut);
@@ -66,4 +65,3 @@ module Generic_PWM #(parameter NPWM = 5,Resolution = 8)
 
 endmodule
 
-`default_nettype wire
