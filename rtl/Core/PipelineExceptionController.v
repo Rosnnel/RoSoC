@@ -1,5 +1,4 @@
 `timescale 1ns / 1ps
-`default_nettype none
 
 // Fatal precise-trap state for the first pipelined milestone. The oldest
 // instruction supplies the cause, PC and value when it leaves MEM/WB.
@@ -41,4 +40,3 @@ module PipelineExceptionController(
 
 endmodule
 
-`default_nettype wire

@@ -1,5 +1,4 @@
 `timescale 1ns / 1ps
-`default_nettype none
 
 // Combinational adapter between RV32I load/store semantics and the SoC data bus.
 // The core keeps the current instruction stable until DataReady is asserted.
@@ -86,4 +85,3 @@ module LoadStoreUnit(
 
 endmodule
 
-`default_nettype wire

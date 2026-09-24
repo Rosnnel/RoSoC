@@ -1,5 +1,4 @@
 `timescale 1ns / 1ps
-`default_nettype none
 
 // Hazard handling for the in-order IF/ID/EX/MEM-WB pipeline. Forwarding is
 // selected in EX. A load-use dependency inserts one bubble because the load
@@ -82,4 +81,3 @@ module PipelineHazardUnit(
 
 endmodule
 
-`default_nettype wire
