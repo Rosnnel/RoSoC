@@ -2,13 +2,17 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`default_nettype none
+`include "RoSoC_V6_MemoryMap.vh"
 
-module RoSoC_V5 #(
+module RoSoC_V6 #(
     parameter SysClk = 50000000,
     parameter InstructionDepth = 4096,
-    parameter DataDepth = 1024,
-    parameter InstructionFile = ""
+    parameter DataDepth = 8192,
+    parameter InstructionFile = "",
+    parameter DataFile0 = "",
+    parameter DataFile1 = "",
+    parameter DataFile2 = "",
+    parameter DataFile3 = ""
 )
 (clk,reset,GPIOInput,GPIOOutput,GPIODirection,UART0RX,UART0TX,UART1RX,UART1TX,
  DOUT,CS_n,SCLK,DIN,
@@ -88,7 +92,8 @@ module RoSoC_V5 #(
     .APBDone(APBDone),.APBError(APBError),
     .APBDataReceived(APBDataReceived));
 
-    RAMmem #(.Depth(DataDepth),.Width(32)) RAMmem
+    RAMmem #(.Depth(DataDepth),.Width(32),.DataFile0(DataFile0),
+    .DataFile1(DataFile1),.DataFile2(DataFile2),.DataFile3(DataFile3)) RAMmem
     (.clk(clk),.reset(reset),.Request(RAMRequest),.Write(RAMWrite),
     .Address(RAMAddress),.WriteData(RAMWriteData),.ByteEnable(RAMByteEnable),
     .ReadData(RAMReadData),.Ready(RAMReady),.Error(RAMError));
@@ -143,9 +148,14 @@ module RoSoC_V5 #(
     .ReceivedData(SystemReceivedData),.WriteStrobes(SystemWriteStrobes),
     .ResponseData(SystemResponseData),.Busy(SystemBusy),.RdWr(SystemRdWr));
 
-    SystemModule SystemModule
+    SystemModule #(.IDADDR(16'h4000),.VERSIONADDR(16'h4001),
+    .FEATURESADDR(16'h4002),.CYCLELOWADDR(16'h4003),
+    .CYCLEHIGHADDR(16'h4004),.INSTRETLOWADDR(16'h4005),
+    .INSTRETHIGHADDR(16'h4006),.TRAPCAUSEADDR(16'h4007),
+    .TRAPPCADDR(16'h4008),.TRAPVALUEADDR(16'h4009)) SystemModule
     (.clk(clk),.reset(reset),.TrapValid(TrapValid),.TrapCause(TrapCause),
-    .TrapPC(TrapPC),.TrapValue(TrapValue),.RespReady(SystemRespReady),
+    .TrapPC(TrapPC),.TrapValue(TrapValue),.CommitValid(CommitValid),
+    .RespReady(SystemRespReady),
     .Address(SystemAddress),.ReceivedData(SystemReceivedData),
     .WriteStrobes(SystemWriteStrobes),.ResponseData(SystemResponseData),
     .Busy(SystemBusy),.RdWr(SystemRdWr));
@@ -158,7 +168,7 @@ module RoSoC_V5 #(
     .WriteStrobes(GPIOWriteStrobes),.ResponseData(GPIOResponseData),
     .Busy(GPIOBusy),.RdWr(GPIORdWr));
 
-    GPIOModule #(.DIRADDR(16'h0410),.DATADDR(16'h0411)) GPIOModule
+    GPIOModule #(.DIRADDR(16'h4010),.DATADDR(16'h4011)) GPIOModule
     (.clk(clk),.reset(reset),.RespReady(GPIORespReady),.Address(GPIOAddress),
     .ReceivedData(GPIOReceivedData),.WriteStrobes(GPIOWriteStrobes),
     .ResponseData(GPIOResponseData),.Busy(GPIOBusy),.RdWr(GPIORdWr),
@@ -173,9 +183,9 @@ module RoSoC_V5 #(
     .ReceivedData(TimerReceivedData),.WriteStrobes(TimerWriteStrobes),
     .ResponseData(TimerResponseData),.Busy(TimerBusy),.RdWr(TimerRdWr));
 
-    TimerModule #(.TIMER1CONTROLADDR(16'h0420),.TIMER1VALUEADDR(16'h0421),
-    .TIMER1LIMITADDR(16'h0422),.TIMER2CONTROLADDR(16'h0423),
-    .TIMER2VALUEADDR(16'h0424),.TIMER2LIMITADDR(16'h0425)) TimerModule
+    TimerModule #(.TIMER1CONTROLADDR(16'h4020),.TIMER1VALUEADDR(16'h4021),
+    .TIMER1LIMITADDR(16'h4022),.TIMER2CONTROLADDR(16'h4023),
+    .TIMER2VALUEADDR(16'h4024),.TIMER2LIMITADDR(16'h4025)) TimerModule
     (.clk(clk),.reset(reset),.RespReady(TimerRespReady),.Address(TimerAddress),
     .ReceivedData(TimerReceivedData),.WriteStrobes(TimerWriteStrobes),
     .ResponseData(TimerResponseData),.Busy(TimerBusy),.RdWr(TimerRdWr));
@@ -188,8 +198,8 @@ module RoSoC_V5 #(
     .ReceivedData(UART0ReceivedData),.WriteStrobes(UART0WriteStrobes),
     .ResponseData(UART0ResponseData),.Busy(UART0Busy),.RdWr(UART0RdWr));
 
-    UARTModule #(.CONTROLADDR(16'h0430),.STATUSADDR(16'h0431),
-    .TXDATAADDR(16'h0432),.RXDATAADDR(16'h0433),.FreqClk(SysClk)) UART0
+    UARTModule #(.CONTROLADDR(16'h4030),.STATUSADDR(16'h4031),
+    .TXDATAADDR(16'h4032),.RXDATAADDR(16'h4033),.FreqClk(SysClk)) UART0
     (.clk(clk),.reset(reset),.RX(UART0RX),.TX(UART0TX),
     .RespReady(UART0RespReady),.Address(UART0Address),
     .ReceivedData(UART0ReceivedData),.WriteStrobes(UART0WriteStrobes),
@@ -203,8 +213,8 @@ module RoSoC_V5 #(
     .ReceivedData(UART1ReceivedData),.WriteStrobes(UART1WriteStrobes),
     .ResponseData(UART1ResponseData),.Busy(UART1Busy),.RdWr(UART1RdWr));
 
-    UARTModule #(.CONTROLADDR(16'h0440),.STATUSADDR(16'h0441),
-    .TXDATAADDR(16'h0442),.RXDATAADDR(16'h0443),.FreqClk(SysClk)) UART1
+    UARTModule #(.CONTROLADDR(16'h4040),.STATUSADDR(16'h4041),
+    .TXDATAADDR(16'h4042),.RXDATAADDR(16'h4043),.FreqClk(SysClk)) UART1
     (.clk(clk),.reset(reset),.RX(UART1RX),.TX(UART1TX),
     .RespReady(UART1RespReady),.Address(UART1Address),
     .ReceivedData(UART1ReceivedData),.WriteStrobes(UART1WriteStrobes),
@@ -218,9 +228,9 @@ module RoSoC_V5 #(
     .WriteStrobes(PWMWriteStrobes),.ResponseData(PWMResponseData),
     .Busy(PWMBusy),.RdWr(PWMRdWr));
 
-    PWMModule #(.CONTROLADDR(16'h0450),.PRESCALERADDR(16'h0451),
-    .PWM0ADDR(16'h0452),.PWM1ADDR(16'h0453),.PWM2ADDR(16'h0454),
-    .PWM3ADDR(16'h0455),.PWM4ADDR(16'h0456),.PWM5ADDR(16'h0457),
+    PWMModule #(.CONTROLADDR(16'h4050),.PRESCALERADDR(16'h4051),
+    .PWM0ADDR(16'h4052),.PWM1ADDR(16'h4053),.PWM2ADDR(16'h4054),
+    .PWM3ADDR(16'h4055),.PWM4ADDR(16'h4056),.PWM5ADDR(16'h4057),
     .Resolution(8)) PWMModule
     (.clk(clk),.reset(reset),.RespReady(PWMRespReady),.Address(PWMAddress),
     .ReceivedData(PWMReceivedData),.WriteStrobes(PWMWriteStrobes),
@@ -235,7 +245,13 @@ module RoSoC_V5 #(
     .ReceivedData(ADCCICReceivedData),.WriteStrobes(ADCCICWriteStrobes),
     .ResponseData(ADCCICResponseData),.Busy(ADCCICBusy),.RdWr(ADCCICRdWr));
 
-    ADCCICModule #(.SysClk(SysClk),.ADCClkFreq(2000000)) ADCCICModule
+    ADCCICModule #(.CONTROLADDR(16'h4060),.STATUSADDR(16'h4061),
+    .OUTPUTADDR(16'h4062),.RAWDATAADDR(16'h4063),
+    .FILTERLOWADDR(16'h4064),.FILTERHIGHADDR(16'h4065),
+    .ADCDIVIDERADDR(16'h4066),.SAMPLEPERIODADDR(16'h4067),
+    .CICRATEADDR(16'h4068),.SAMPLECOUNTADDR(16'h4069),
+    .FILTERCOUNTADDR(16'h406A),.SysClk(SysClk),
+    .ADCClkFreq(2000000)) ADCCICModule
     (.clk(clk),.reset(reset),.DOUT(DOUT),.CS_n(CS_n),.SCLK(SCLK),.DIN(DIN),
     .RespReady(ADCCICRespReady),.Address(ADCCICAddress),
     .ReceivedData(ADCCICReceivedData),.WriteStrobes(ADCCICWriteStrobes),
@@ -249,8 +265,8 @@ module RoSoC_V5 #(
     .WriteStrobes(SPIWriteStrobes),.ResponseData(SPIResponseData),
     .Busy(SPIBusy),.RdWr(SPIRdWr));
 
-    SPIModule #(.CONTROLADDR(16'h0470),.STATUSADDR(16'h0471),
-    .TXDATAADDR(16'h0472),.RXDATAADDR(16'h0473),.SysClk(SysClk),
+    SPIModule #(.CONTROLADDR(16'h4070),.STATUSADDR(16'h4071),
+    .TXDATAADDR(16'h4072),.RXDATAADDR(16'h4073),.SysClk(SysClk),
     .SPIClkFreq(1000000),.WordLen(8)) SPI0
     (.clk(clk),.reset(reset),.MISO(SPIMISO),.MOSI(SPIMOSI),.SS(SPICS),
     .SCLK(SPISCLK),.RespReady(SPIRespReady),.Address(SPIAddress),
@@ -265,7 +281,9 @@ module RoSoC_V5 #(
     .WriteStrobes(MACWriteStrobes),.ResponseData(MACResponseData),
     .Busy(MACBusy),.RdWr(MACRdWr));
 
-    MACModule MACModule
+    MACModule #(.CTRLADDR(16'h4080),.STATUSADDR(16'h4081),
+    .AADDR(16'h4082),.BADDR(16'h4083),.RESULTLOWADDR(16'h4084),
+    .RESULTHIGHADDR(16'h4085),.COUNTADDR(16'h4086)) MACModule
     (.clk(clk),.reset(reset),.RespReady(MACRespReady),.Address(MACAddress),
     .ReceivedData(MACReceivedData),.WriteStrobes(MACWriteStrobes),
     .ResponseData(MACResponseData),.Busy(MACBusy),.RdWr(MACRdWr));
@@ -295,4 +313,3 @@ module RoSoC_V5 #(
 
 endmodule
 
-`default_nettype wire

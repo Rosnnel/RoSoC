@@ -1,5 +1,4 @@
 `timescale 1ns / 1ps
-`default_nettype none
 
 // Four-stage, in-order RV32I core:
 //   IF -> ID -> EX -> MEM/WB
@@ -572,4 +571,3 @@ module ROSCoreRV32IPipelined(
 
 endmodule
 
-`default_nettype wire
