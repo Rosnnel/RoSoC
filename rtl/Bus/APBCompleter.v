@@ -2,7 +2,6 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`default_nettype none
 
 module APBCompleter #(parameter DataWidth = 32, AddrWidth = 16)
 (PCLK,reset,PSEL,PWRITE,PENABLE,RespReady,PSTRB,PWDATA,PADDR,PRDATA,PREADY,
@@ -119,4 +118,3 @@ module APBCompleter #(parameter DataWidth = 32, AddrWidth = 16)
 
 endmodule
 
-`default_nettype wire

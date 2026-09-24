@@ -2,9 +2,11 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`default_nettype none
 
-module RAMByteBank #(parameter Depth = 1024)
+module RAMByteBank #(
+    parameter Depth = 1024,
+    parameter InitializationFile = ""
+)
 (clk,WriteEnable,Address,WriteData,ReadData);
 
     localparam AddressBits = (Depth > 1) ? $clog2(Depth) : 1;
@@ -18,6 +20,12 @@ module RAMByteBank #(parameter Depth = 1024)
     (* ramstyle = "M9K" *)
     reg [7:0] DataMemoryData [0:Depth-1];
 
+    initial
+    begin
+        if(InitializationFile != "")
+            $readmemh(InitializationFile,DataMemoryData);
+    end
+
     always@(posedge clk)
     begin
         if(WriteEnable)
@@ -28,4 +36,3 @@ module RAMByteBank #(parameter Depth = 1024)
 
 endmodule
 
-`default_nettype wire

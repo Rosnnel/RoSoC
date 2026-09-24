@@ -2,9 +2,15 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`default_nettype none
 
-module RAMmem #(parameter Depth = 1024, Width = 32)
+module RAMmem #(
+    parameter Depth = 8192,
+    parameter Width = 32,
+    parameter DataFile0 = "",
+    parameter DataFile1 = "",
+    parameter DataFile2 = "",
+    parameter DataFile3 = ""
+)
 (clk,reset,Request,Write,Address,WriteData,ByteEnable,ReadData,Ready,Error);
 
     input clk,reset,Request,Write;
@@ -37,7 +43,10 @@ module RAMmem #(parameter Depth = 1024, Width = 32)
     generate
         for(ByteIndex=0; ByteIndex<ByteCount; ByteIndex=ByteIndex+1)
         begin: ByteBanks
-            RAMByteBank #(.Depth(Depth)) DataMemoryByte
+            RAMByteBank #(.Depth(Depth),
+            .InitializationFile(ByteIndex == 0 ? DataFile0 :
+                                ByteIndex == 1 ? DataFile1 :
+                                ByteIndex == 2 ? DataFile2 : DataFile3)) DataMemoryByte
             (.clk(clk),
             .WriteEnable(MemoryAccess && Write && ByteEnable[ByteIndex]),
             .Address(WordAddress),
@@ -63,4 +72,3 @@ module RAMmem #(parameter Depth = 1024, Width = 32)
 
 endmodule
 
-`default_nettype wire

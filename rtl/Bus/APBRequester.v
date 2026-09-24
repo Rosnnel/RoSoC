@@ -2,7 +2,6 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`default_nettype none
 
 module APBRequester #(parameter DataWidth = 32, AddrWidth = 16, Slaves = 2)
 (PCLK,reset,Start,RD,WR,Addr,Sel,SendData,Strb,PREADY,PSLVERR,PRDATA,
@@ -158,4 +157,3 @@ module APBRequester #(parameter DataWidth = 32, AddrWidth = 16, Slaves = 2)
 
 endmodule
 
-`default_nettype wire

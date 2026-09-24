@@ -1,6 +1,5 @@
 `timescale 1ns / 1ps
-`default_nettype none
-`include "RoSoC_V5_MemoryMap.vh"
+`include "RoSoC_V6_MemoryMap.vh"
 
 module AddressDecoder(Address,Write,MemorySelect,PeripheralValid,PeripheralSelect,
 PeripheralAddress);
@@ -13,88 +12,87 @@ PeripheralAddress);
     output [15:0] PeripheralAddress;
 
     assign MemorySelect =
-        (Address < (`ROSOC_V5_DATA_BASE + `ROSOC_V5_DATA_SIZE));
+        (Address < (`ROSOC_V6_DATA_BASE + `ROSOC_V6_DATA_SIZE));
 
     assign PeripheralAddress = Address[17:2];
 
     always@(*)
     begin
         PeripheralValid = 1'b1;
-        PeripheralSelect = `ROSOC_V5_SYSTEM_SEL;
+        PeripheralSelect = `ROSOC_V6_SYSTEM_SEL;
 
         case(PeripheralAddress)
-            16'h0400,16'h0401,16'h0402,16'h0403,
-            16'h0404,16'h0405,16'h0406:
+            16'h4000,16'h4001,16'h4002,16'h4003,16'h4004,
+            16'h4005,16'h4006,16'h4007,16'h4008,16'h4009:
             begin
-                PeripheralSelect = `ROSOC_V5_SYSTEM_SEL;
+                PeripheralSelect = `ROSOC_V6_SYSTEM_SEL;
                 PeripheralValid = !Write;
             end
 
-            16'h0410,16'h0411:
-                PeripheralSelect = `ROSOC_V5_GPIO_SEL;
+            16'h4010,16'h4011:
+                PeripheralSelect = `ROSOC_V6_GPIO_SEL;
 
-            16'h0420,16'h0421,16'h0422,16'h0423,
-            16'h0424,16'h0425:
-                PeripheralSelect = `ROSOC_V5_TIMER_SEL;
+            16'h4020,16'h4021,16'h4022,16'h4023,
+            16'h4024,16'h4025:
+                PeripheralSelect = `ROSOC_V6_TIMER_SEL;
 
-            16'h0430,16'h0432:
-                PeripheralSelect = `ROSOC_V5_UART0_SEL;
+            16'h4030,16'h4032:
+                PeripheralSelect = `ROSOC_V6_UART0_SEL;
 
-            16'h0431,16'h0433:
+            16'h4031,16'h4033:
             begin
-                PeripheralSelect = `ROSOC_V5_UART0_SEL;
+                PeripheralSelect = `ROSOC_V6_UART0_SEL;
                 PeripheralValid = !Write;
             end
 
-            16'h0440,16'h0442:
-                PeripheralSelect = `ROSOC_V5_UART1_SEL;
+            16'h4040,16'h4042:
+                PeripheralSelect = `ROSOC_V6_UART1_SEL;
 
-            16'h0441,16'h0443:
+            16'h4041,16'h4043:
             begin
-                PeripheralSelect = `ROSOC_V5_UART1_SEL;
+                PeripheralSelect = `ROSOC_V6_UART1_SEL;
                 PeripheralValid = !Write;
             end
 
-            16'h0450,16'h0451,16'h0452,16'h0453,
-            16'h0454,16'h0455,16'h0456,16'h0457:
-                PeripheralSelect = `ROSOC_V5_PWM_SEL;
+            16'h4050,16'h4051,16'h4052,16'h4053,
+            16'h4054,16'h4055,16'h4056,16'h4057:
+                PeripheralSelect = `ROSOC_V6_PWM_SEL;
 
-            16'h0460,16'h0466,16'h0467,16'h0468:
-                PeripheralSelect = `ROSOC_V5_ADCCIC_SEL;
+            16'h4060,16'h4066,16'h4067,16'h4068:
+                PeripheralSelect = `ROSOC_V6_ADCCIC_SEL;
 
-            16'h0461,16'h0462,16'h0463,16'h0464,
-            16'h0465,16'h0469,16'h046A:
+            16'h4061,16'h4062,16'h4063,16'h4064,
+            16'h4065,16'h4069,16'h406A:
             begin
-                PeripheralSelect = `ROSOC_V5_ADCCIC_SEL;
+                PeripheralSelect = `ROSOC_V6_ADCCIC_SEL;
                 PeripheralValid = !Write;
             end
 
-            16'h0470,16'h0472:
-                PeripheralSelect = `ROSOC_V5_SPI0_SEL;
+            16'h4070,16'h4072:
+                PeripheralSelect = `ROSOC_V6_SPI0_SEL;
 
-            16'h0471,16'h0473:
+            16'h4071,16'h4073:
             begin
-                PeripheralSelect = `ROSOC_V5_SPI0_SEL;
+                PeripheralSelect = `ROSOC_V6_SPI0_SEL;
                 PeripheralValid = !Write;
             end
 
-            16'h0480,16'h0482,16'h0483,16'h0484,16'h0485:
-                PeripheralSelect = `ROSOC_V5_MAC_SEL;
+            16'h4080,16'h4082,16'h4083,16'h4084,16'h4085:
+                PeripheralSelect = `ROSOC_V6_MAC_SEL;
 
-            16'h0481,16'h0486:
+            16'h4081,16'h4086:
             begin
-                PeripheralSelect = `ROSOC_V5_MAC_SEL;
+                PeripheralSelect = `ROSOC_V6_MAC_SEL;
                 PeripheralValid = !Write;
             end
 
             default:
             begin
                 PeripheralValid = 1'b0;
-                PeripheralSelect = `ROSOC_V5_SYSTEM_SEL;
+                PeripheralSelect = `ROSOC_V6_SYSTEM_SEL;
             end
         endcase
     end
 
 endmodule
 
-`default_nettype wire

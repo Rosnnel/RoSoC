@@ -1,5 +1,4 @@
 `timescale 1ns / 1ps
-`default_nettype none
 
 /*
  * The RoSoC_V3 LSU separated local RAM and APB transfers. This controller
@@ -161,4 +160,3 @@ module DataBusController
 
 endmodule
 
-`default_nettype wire
