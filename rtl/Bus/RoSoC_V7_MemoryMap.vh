@@ -1,5 +1,5 @@
-`ifndef ROSOC_V6_MEMORY_MAP_VH
-`define ROSOC_V6_MEMORY_MAP_VH
+`ifndef ROSOC_V7_MEMORY_MAP_VH
+`define ROSOC_V7_MEMORY_MAP_VH
 
 /*
  * The core uses byte addresses. APB keeps the original RoSoC convention of
@@ -14,7 +14,7 @@
  * 00007C00-00007CFF  benchmark result mailbox
  * 00007D00-00007FFF  downward-growing stack
  *
- * 10000 SYSTEM_ID        RO   52535636h ("RSV6")
+ * 10000 SYSTEM_ID        RO   52535637h ("RSV7")
  * 10004 SYSTEM_VERSION   RO   major/minor
  * 10008 SYSTEM_FEATURES  RO   implemented hardware bitmap
  * 1000C CYCLE_COUNT_LOW  RO

@@ -1,5 +1,5 @@
 `timescale 1ns / 1ps
-`include "RoSoC_V6_MemoryMap.vh"
+`include "RoSoC_V7_MemoryMap.vh"
 
 module AddressDecoder(Address,Write,MemorySelect,PeripheralValid,PeripheralSelect,
 PeripheralAddress);
@@ -95,4 +95,3 @@ PeripheralAddress);
     end
 
 endmodule
-

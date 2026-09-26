@@ -26,9 +26,14 @@ module InstructionMemory #(
     (* ramstyle = "M9K" *)
     reg [Width-1:0] Memory [0:Depth-1];
     reg [Width-1:0] MemoryInstruction;
-    wire AddressInRange = (ByteAddress < SizeBytes);
-    wire AddressAligned = (ByteAddress[1:0] == 2'b00);
-    wire [AddrLines-1:0] WordAddress = ByteAddress[AddrLines+1:2];
+    wire [31:0] SequentialByteAddress = ByteAddress + 32'd4;
+    wire StreamAdvance = Ready && Request;
+    wire [31:0] ReadByteAddress = StreamAdvance ? SequentialByteAddress :
+                                                    ByteAddress;
+    wire ReadAddressInRange = (ReadByteAddress < SizeBytes);
+    wire ReadAddressAligned = (ReadByteAddress[1:0] == 2'b00);
+    wire [AddrLines-1:0] ReadWordAddress =
+        ReadByteAddress[AddrLines+1:2];
 
     initial
     begin
@@ -36,18 +41,21 @@ module InstructionMemory #(
             $readmemh(InstructionFile, Memory);
     end
 
-    assign Instruction = (AddressInRange && AddressAligned) ?
-                         MemoryInstruction : 32'h0000_0013;
+    assign Instruction = MemoryInstruction;
 
     /*
-     * The core keeps Request asserted and advances ByteAddress only after it
-     * observes Ready. Ready is therefore pulsed for one cycle and followed by
-     * one low cycle. This prevents the synchronous ROM from accepting the old
-     * PC again on the edge in which the processor consumes its response.
+     * The first request pays the native one-cycle synchronous read latency.
+     * Once Ready is active, the core consumes the current response and moves
+     * ByteAddress by four on the same edge. Reading ByteAddress+4 on that edge
+     * keeps the M9K pipeline full and sustains one response per clock without
+     * presenting the old instruction twice. A deasserted Request cancels the
+     * stream; the next request restarts from its explicit ByteAddress, which
+     * also handles branches, traps and memory stalls.
      */
     always@(posedge clk)
     begin
-        MemoryInstruction <= Memory[WordAddress];
+        MemoryInstruction <= ReadAddressInRange && ReadAddressAligned ?
+                             Memory[ReadWordAddress] : 32'h0000_0013;
     end
 
     always@(posedge clk or posedge reset)
@@ -57,15 +65,10 @@ module InstructionMemory #(
             Ready <= 1'b0;
             Error <= 1'b0;
         end
-        else if(Ready && Request)
-        begin
-            Ready <= 1'b0;
-            Error <= 1'b0;
-        end
         else if(Request)
         begin
             Ready <= 1'b1;
-            Error <= !AddressInRange || !AddressAligned;
+            Error <= !ReadAddressInRange || !ReadAddressAligned;
         end
         else
         begin
@@ -76,4 +79,3 @@ module InstructionMemory #(
     end
 
 endmodule
-
