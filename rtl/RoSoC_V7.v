@@ -2,9 +2,9 @@
 //Copyright (c) 2025-2026 Rosnnel Moncada
 
 `timescale 1ns / 1ps
-`include "RoSoC_V6_MemoryMap.vh"
+`include "RoSoC_V7_MemoryMap.vh"
 
-module RoSoC_V6 #(
+module RoSoC_V7 #(
     parameter SysClk = 50000000,
     parameter InstructionDepth = 4096,
     parameter DataDepth = 8192,
@@ -312,4 +312,3 @@ module RoSoC_V6 #(
     assign PSLVERR = 1'b0;
 
 endmodule
-
