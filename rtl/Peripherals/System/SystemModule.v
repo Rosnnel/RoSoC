@@ -88,8 +88,8 @@ module SystemModule #(
     always@(*)
     begin
         case(Address)
-            IDADDR:        ResponseData=32'h5253_5636;
-            VERSIONADDR:   ResponseData=32'h0006_0000;
+            IDADDR:        ResponseData=32'h5253_5637;
+            VERSIONADDR:   ResponseData=32'h0007_0000;
             FEATURESADDR:  ResponseData=32'h0000_07FF;
             CYCLELOWADDR:  ResponseData=CycleCounter[31:0];
             CYCLEHIGHADDR: ResponseData=CycleCounter[63:32];
@@ -110,4 +110,3 @@ module SystemModule #(
     end
 
 endmodule
-
