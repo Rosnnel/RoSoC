@@ -15,10 +15,11 @@ module SystemModule #(
     parameter TRAPPCADDR    = 16'h4008,
     parameter TRAPVALUEADDR = 16'h4009
 )
-(clk,reset,TrapValid,TrapCause,TrapPC,TrapValue,CommitValid,RespReady,Address,
+(clk,reset,TrapValid,TrapCause,TrapPC,TrapValue,CommitValid,
+ CommitValidSecond,RespReady,Address,
  ReceivedData,WriteStrobes,ResponseData,Busy,RdWr);
 
-    input clk,reset,TrapValid,CommitValid,Busy,RdWr;
+    input clk,reset,TrapValid,CommitValid,CommitValidSecond,Busy,RdWr;
     input [31:0] TrapCause,TrapPC,TrapValue,ReceivedData;
     input [15:0] Address;
     input [3:0] WriteStrobes;
@@ -37,8 +38,10 @@ module SystemModule #(
         else
         begin
             CycleCounter <= CycleCounter+1'b1;
-            if(CommitValid)
-                InstructionRetiredCounter <= InstructionRetiredCounter+1'b1;
+            if(CommitValid && CommitValidSecond)
+                InstructionRetiredCounter <= InstructionRetiredCounter+64'd2;
+            else if(CommitValid || CommitValidSecond)
+                InstructionRetiredCounter <= InstructionRetiredCounter+64'd1;
         end
     end
 
