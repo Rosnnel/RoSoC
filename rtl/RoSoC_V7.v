@@ -8,7 +8,8 @@ module RoSoC_V7 #(
     parameter SysClk = 50000000,
     parameter InstructionDepth = 4096,
     parameter DataDepth = 8192,
-    parameter InstructionFile = "",
+    parameter InstructionFileEven = "",
+    parameter InstructionFileOdd = "",
     parameter DataFile0 = "",
     parameter DataFile1 = "",
     parameter DataFile2 = "",
@@ -17,7 +18,8 @@ module RoSoC_V7 #(
 (clk,reset,GPIOInput,GPIOOutput,GPIODirection,UART0RX,UART0TX,UART1RX,UART1TX,
  DOUT,CS_n,SCLK,DIN,
  PWMOut,SPIMISO,SPIMOSI,SPICS,SPISCLK,TrapValid,TrapCause,TrapPC,TrapValue,
- CommitValid,CommitPC,CommitInstruction);
+ CommitValid,CommitPC,CommitInstruction,CommitValidSecond,
+ CommitPCSecond,CommitInstructionSecond);
 
     input clk,reset;
 
@@ -42,31 +44,42 @@ module RoSoC_V7 #(
     output [31:0] TrapCause,TrapPC,TrapValue;
     output CommitValid;
     output [31:0] CommitPC,CommitInstruction;
+    output CommitValidSecond;
+    output [31:0] CommitPCSecond,CommitInstructionSecond;
 
     wire InstructionRequest,InstructionReady,InstructionError;
-    wire [31:0] InstructionAddress,InstructionData;
+    wire InstructionErrorSecond;
+    wire [31:0] InstructionAddress,InstructionData,InstructionDataSecond;
     wire CoreDataRequest,CoreDataWrite,CoreDataReady,CoreDataError;
     wire [31:0] CoreDataAddress,CoreDataWriteData,CoreDataReadData;
     wire [3:0] CoreDataByteEnable;
 
-    ROSCoreRV32IPipelined CORE
+    ROSCoreRV32IDualIssue CORE
     (.clk(clk),.reset(reset),.InstructionRequest(InstructionRequest),
     .InstructionAddress(InstructionAddress),.InstructionData(InstructionData),
+    .InstructionDataSecond(InstructionDataSecond),
     .InstructionReady(InstructionReady),.InstructionError(InstructionError),
+    .InstructionErrorSecond(InstructionErrorSecond),
     .DataRequest(CoreDataRequest),.DataWrite(CoreDataWrite),
     .DataAddress(CoreDataAddress),.DataWriteData(CoreDataWriteData),
     .DataByteEnable(CoreDataByteEnable),.DataReadData(CoreDataReadData),
     .DataReady(CoreDataReady),.DataError(CoreDataError),.TrapValid(TrapValid),
     .TrapCause(TrapCause),.TrapPC(TrapPC),.TrapValue(TrapValue),
     .CommitValid(CommitValid),.CommitPC(CommitPC),
-    .CommitInstruction(CommitInstruction));
+    .CommitInstruction(CommitInstruction),
+    .CommitValidSecond(CommitValidSecond),
+    .CommitPCSecond(CommitPCSecond),
+    .CommitInstructionSecond(CommitInstructionSecond));
 
-    InstructionMemory #(.Depth(InstructionDepth),
-    .InstructionFile(InstructionFile)) InstructionMemory
+    DualIssueInstructionMemory #(.Depth(InstructionDepth),
+    .InstructionFileEven(InstructionFileEven),
+    .InstructionFileOdd(InstructionFileOdd)) InstructionMemory
     (.clk(clk),.reset(reset),.Request(InstructionRequest),
     .ByteAddress(InstructionAddress),
-    .Instruction(InstructionData),.Ready(InstructionReady),
-    .Error(InstructionError));
+    .Instruction(InstructionData),
+    .InstructionSecond(InstructionDataSecond),
+    .Ready(InstructionReady),.Error(InstructionError),
+    .ErrorSecond(InstructionErrorSecond));
 
     wire RAMRequest,RAMWrite,RAMReady,RAMError;
     wire [31:0] RAMAddress,RAMWriteData,RAMReadData;
@@ -155,6 +168,7 @@ module RoSoC_V7 #(
     .TRAPPCADDR(16'h4008),.TRAPVALUEADDR(16'h4009)) SystemModule
     (.clk(clk),.reset(reset),.TrapValid(TrapValid),.TrapCause(TrapCause),
     .TrapPC(TrapPC),.TrapValue(TrapValue),.CommitValid(CommitValid),
+    .CommitValidSecond(CommitValidSecond),
     .RespReady(SystemRespReady),
     .Address(SystemAddress),.ReceivedData(SystemReceivedData),
     .WriteStrobes(SystemWriteStrobes),.ResponseData(SystemResponseData),
