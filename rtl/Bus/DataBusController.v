@@ -16,9 +16,10 @@ module DataBusController
     output reg [31:0] ReadData;
     output reg Ready,Error;
 
-    output reg RAMRequest,RAMWrite;
-    output reg [31:0] RAMAddress,RAMWriteData;
-    output reg [3:0] RAMByteEnable;
+    output reg RAMRequest;
+    output RAMWrite;
+    output [31:0] RAMAddress,RAMWriteData;
+    output [3:0] RAMByteEnable;
     input [31:0] RAMReadData;
     input RAMReady,RAMError;
 
@@ -41,13 +42,22 @@ module DataBusController
     .PeripheralAddress(DecodedPeripheralAddress));
 
     localparam Idle          = 3'b000,
-               MemoryLaunch  = 3'b001,
                MemoryWait    = 3'b010,
                APBLaunch     = 3'b011,
                APBWait       = 3'b100,
                ErrorResponse = 3'b101;
 
     reg [2:0] CS,NS;
+    reg LatchedWrite;
+    reg [31:0] LatchedAddress,LatchedWriteData;
+    reg [3:0] LatchedByteEnable;
+
+    // Drive the synchronous RAM on the same edge that captures the request.
+    // After that edge, the held fields remain stable until RAMReady.
+    assign RAMWrite=(CS==Idle) ? Write : LatchedWrite;
+    assign RAMAddress=(CS==Idle) ? Address : LatchedAddress;
+    assign RAMWriteData=(CS==Idle) ? WriteData : LatchedWriteData;
+    assign RAMByteEnable=(CS==Idle) ? ByteEnable : LatchedByteEnable;
 
     always@(posedge clk or posedge reset)
     begin
@@ -60,12 +70,11 @@ module DataBusController
         case(CS)
             Idle:
             begin
-                if(Request && MemorySelect) NS=MemoryLaunch;
+                if(Request && MemorySelect) NS=MemoryWait;
                 else if(Request && PeripheralValid) NS=APBLaunch;
                 else if(Request) NS=ErrorResponse;
                 else NS=Idle;
             end
-            MemoryLaunch: NS=MemoryWait;
             MemoryWait:
             begin
                 if(RAMReady) NS=Idle;
@@ -99,8 +108,8 @@ module DataBusController
         ReadData = 32'b0;
 
         case(CS)
-            MemoryLaunch:
-                RAMRequest = 1'b1;
+            Idle:
+                RAMRequest = Request && MemorySelect;
             MemoryWait:
             begin
                 Ready = RAMReady;
@@ -110,8 +119,8 @@ module DataBusController
             APBLaunch:
             begin
                 APBStart = !APBBusy;
-                APBRd = !RAMWrite;
-                APBWr = RAMWrite;
+                APBRd = !LatchedWrite;
+                APBWr = LatchedWrite;
             end
             APBWait:
             begin
@@ -136,10 +145,10 @@ module DataBusController
     begin
         if(reset)
         begin
-            RAMWrite <= 1'b0;
-            RAMAddress <= 32'b0;
-            RAMWriteData <= 32'b0;
-            RAMByteEnable <= 4'b0;
+            LatchedWrite <= 1'b0;
+            LatchedAddress <= 32'b0;
+            LatchedWriteData <= 32'b0;
+            LatchedByteEnable <= 4'b0;
             APBAddress <= 16'b0;
             APBSel <= 4'b0;
             APBWriteData <= 32'b0;
@@ -147,10 +156,10 @@ module DataBusController
         end
         else if(CS == Idle && Request)
         begin
-            RAMWrite <= Write;
-            RAMAddress <= Address;
-            RAMWriteData <= WriteData;
-            RAMByteEnable <= ByteEnable;
+            LatchedWrite <= Write;
+            LatchedAddress <= Address;
+            LatchedWriteData <= WriteData;
+            LatchedByteEnable <= ByteEnable;
             APBAddress <= DecodedPeripheralAddress;
             APBSel <= DecodedPeripheralSelect;
             APBWriteData <= WriteData;
@@ -159,4 +168,3 @@ module DataBusController
     end
 
 endmodule
-
