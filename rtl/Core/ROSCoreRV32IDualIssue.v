@@ -22,6 +22,7 @@ module ROSCoreRV32IDualIssue(
     DataReadData,
     DataReady,
     DataError,
+    StoreQueueEmpty,
     TrapValid,
     TrapCause,
     TrapPC,
@@ -46,6 +47,7 @@ module ROSCoreRV32IDualIssue(
     output [3:0] DataByteEnable;
     input [31:0] DataReadData;
     input DataReady,DataError;
+    input StoreQueueEmpty;
 
     output TrapValid;
     output [31:0] TrapCause,TrapPC,TrapValue;
@@ -548,9 +550,15 @@ module ROSCoreRV32IDualIssue(
 
     wire EXMEMMemoryOperation=EXMEMValid && !EXMEMExceptionValid &&
          (EXMEMMemoryReadRequest || EXMEMMemoryWriteRequest);
-    wire MemoryWait=EXMEMMemoryOperation && !DataReady;
+    // FENCE was a no-op only while stores completed before retirement.
+    // With the committed-store queue, it must wait for physical completion.
+    wire EXMEMFence=EXMEMValid && !EXMEMExceptionValid &&
+                    (EXMEMInstruction[6:0]==7'b0001111) &&
+                    (EXMEMInstruction[14:12]==3'b000);
+    wire FenceWait=EXMEMFence && !StoreQueueEmpty;
+    wire MemoryWait=(EXMEMMemoryOperation && !DataReady) || FenceWait;
     wire EXMEMComplete=EXMEMValid &&
-         (!EXMEMMemoryOperation || DataReady);
+         (!EXMEMMemoryOperation || DataReady) && !FenceWait;
 
     reg MemoryExceptionValid;
     reg [31:0] MemoryExceptionCause,MemoryExceptionValue;

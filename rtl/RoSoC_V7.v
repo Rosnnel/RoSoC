@@ -53,6 +53,13 @@ module RoSoC_V7 #(
     wire CoreDataRequest,CoreDataWrite,CoreDataReady,CoreDataError;
     wire [31:0] CoreDataAddress,CoreDataWriteData,CoreDataReadData;
     wire [3:0] CoreDataByteEnable;
+    wire CoreTrapValid,StoreQueueEmpty,StoreQueueFull,StoreQueueDrainError;
+    wire [2:0] StoreQueueCount;
+    wire BufferedDataRequest,BufferedDataWrite,BufferedDataReady;
+    wire BufferedDataError;
+    wire [31:0] BufferedDataAddress,BufferedDataWriteData;
+    wire [31:0] BufferedDataReadData;
+    wire [3:0] BufferedDataByteEnable;
 
     ROSCoreRV32IDualIssue CORE
     (.clk(clk),.reset(reset),.InstructionRequest(InstructionRequest),
@@ -63,7 +70,9 @@ module RoSoC_V7 #(
     .DataRequest(CoreDataRequest),.DataWrite(CoreDataWrite),
     .DataAddress(CoreDataAddress),.DataWriteData(CoreDataWriteData),
     .DataByteEnable(CoreDataByteEnable),.DataReadData(CoreDataReadData),
-    .DataReady(CoreDataReady),.DataError(CoreDataError),.TrapValid(TrapValid),
+    .DataReady(CoreDataReady),.DataError(CoreDataError),
+    .StoreQueueEmpty(StoreQueueEmpty),
+    .TrapValid(CoreTrapValid),
     .TrapCause(TrapCause),.TrapPC(TrapPC),.TrapValue(TrapValue),
     .CommitValid(CommitValid),.CommitPC(CommitPC),
     .CommitInstruction(CommitInstruction),
@@ -85,6 +94,24 @@ module RoSoC_V7 #(
     wire [31:0] RAMAddress,RAMWriteData,RAMReadData;
     wire [3:0] RAMByteEnable;
 
+    RAMStoreQueue #(.Depth(4),.DataDepth(DataDepth)) RAMStoreQueue
+    (.clk(clk),.reset(reset),.CoreRequest(CoreDataRequest),
+    .CoreWrite(CoreDataWrite),.CoreAddress(CoreDataAddress),
+    .CoreWriteData(CoreDataWriteData),.CoreByteEnable(CoreDataByteEnable),
+    .CoreReadData(CoreDataReadData),.CoreReady(CoreDataReady),
+    .CoreError(CoreDataError),.BusRequest(BufferedDataRequest),
+    .BusWrite(BufferedDataWrite),.BusAddress(BufferedDataAddress),
+    .BusWriteData(BufferedDataWriteData),
+    .BusByteEnable(BufferedDataByteEnable),
+    .BusReadData(BufferedDataReadData),.BusReady(BufferedDataReady),
+    .BusError(BufferedDataError),.Empty(StoreQueueEmpty),
+    .Full(StoreQueueFull),.Count(StoreQueueCount),
+    .DrainError(StoreQueueDrainError));
+
+    // A younger fatal trap is externally visible only after every older
+    // retired RAM store has reached the physical RAM.
+    assign TrapValid=CoreTrapValid && StoreQueueEmpty;
+
     wire APBStart,APBRd,APBWr,APBBusy,APBDone,APBError;
     wire [15:0] APBAddress;
     wire [3:0] APBSel;
@@ -92,10 +119,11 @@ module RoSoC_V7 #(
     wire [3:0] APBStrb;
 
     DataBusController DataBusController
-    (.clk(clk),.reset(reset),.Request(CoreDataRequest),
-    .Write(CoreDataWrite),.Address(CoreDataAddress),
-    .WriteData(CoreDataWriteData),.ByteEnable(CoreDataByteEnable),
-    .ReadData(CoreDataReadData),.Ready(CoreDataReady),.Error(CoreDataError),
+    (.clk(clk),.reset(reset),.Request(BufferedDataRequest),
+    .Write(BufferedDataWrite),.Address(BufferedDataAddress),
+    .WriteData(BufferedDataWriteData),.ByteEnable(BufferedDataByteEnable),
+    .ReadData(BufferedDataReadData),.Ready(BufferedDataReady),
+    .Error(BufferedDataError),
     .RAMRequest(RAMRequest),.RAMWrite(RAMWrite),.RAMAddress(RAMAddress),
     .RAMWriteData(RAMWriteData),.RAMByteEnable(RAMByteEnable),
     .RAMReadData(RAMReadData),.RAMReady(RAMReady),.RAMError(RAMError),
