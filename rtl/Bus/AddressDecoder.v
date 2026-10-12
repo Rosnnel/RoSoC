@@ -29,6 +29,12 @@ PeripheralAddress);
                 PeripheralValid = !Write;
             end
 
+            16'h400A:
+            begin
+                PeripheralSelect = `ROSOC_V6_SYSTEM_SEL;
+                PeripheralValid = 1'b1;
+            end
+
             16'h4010,16'h4011:
                 PeripheralSelect = `ROSOC_V6_GPIO_SEL;
 

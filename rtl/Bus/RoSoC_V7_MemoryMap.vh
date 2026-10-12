@@ -24,6 +24,7 @@
  * 1001C TRAP_CAUSE       RO
  * 10020 TRAP_PC          RO
  * 10024 TRAP_VALUE       RO
+ * 10028 ISSUE_CONTROL    RW   bit 0 enables lane 1; reset defaults to 1
  *
  * 10040 GPIO_DIRECTION  RW   one bit per pin, 1=output
  * 10044 GPIO_DATA       RW   output latch/input readback

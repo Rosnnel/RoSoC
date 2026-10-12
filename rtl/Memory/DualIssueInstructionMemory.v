@@ -32,13 +32,14 @@ module DualIssueInstructionMemory #(
     reg [Width-1:0] EvenReadData,OddReadData;
     reg FirstOdd,FirstValid,SecondValid;
 
-    wire [31:0] ReadByteAddress=(Ready && Request) ?
+    // Keep Request out of the registered-ROM address incrementer. The
+    // speculative read while Request=0 is ignored by the core.
+    wire [31:0] ReadByteAddress=Ready ?
                                ByteAddress+32'd8 : ByteAddress;
-    wire [31:0] ReadByteAddressSecond=ReadByteAddress+32'd4;
     wire ReadFirstValid=(ReadByteAddress<SizeBytes) &&
                         (ReadByteAddress[1:0]==2'b00);
-    wire ReadSecondValid=(ReadByteAddressSecond<SizeBytes) &&
-                         (ReadByteAddressSecond[1:0]==2'b00);
+    wire ReadSecondValid=ReadFirstValid &&
+                         (ReadByteAddress<(SizeBytes-32'd4));
     wire [AddrLines-1:0] ReadWordAddress=ReadByteAddress[AddrLines+1:2];
     wire [BankAddrLines-1:0] ReadBankAddress=
                              ReadWordAddress[AddrLines-1:1];

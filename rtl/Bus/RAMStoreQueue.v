@@ -59,9 +59,10 @@ module RAMStoreQueue #(
                       (CoreAddress < DataDepth*4) &&
                       (CoreAddress[1:0]==2'b00) &&
                       (CoreByteEnable!=4'b0000);
-    wire LoadFullyCovered=LocalRAMLoad &&
-                            ((PendingMask & CoreByteEnable)==CoreByteEnable);
-    wire LaunchRAMLoad=LocalRAMLoad && !LoadFullyCovered;
+    // Timing probe: even a fully covered load uses the registered overlay
+    // path. This removes the queue-address compare from the same-cycle
+    // CoreReady -> core MemoryWait -> fetch control path.
+    wire LaunchRAMLoad=LocalRAMLoad;
     wire LaunchNonRAM=CoreRequest && !LocalRAMStore &&
                       !LocalRAMLoad && Empty;
     wire SelectDrain=(CS==Drain) ||
@@ -148,13 +149,9 @@ module RAMStoreQueue #(
 
     // An accepted store is architecturally committed at this edge. RAMmem
     // cannot later fault it: range and alignment are checked before Push.
-    assign CoreReady=Push ||
-                     ((CS!=Forward) && LoadFullyCovered) ||
-                     ((CS==Forward) && BusReady);
+    assign CoreReady=Push || ((CS==Forward) && BusReady);
     assign CoreError=(CS==Forward) && BusReady && BusError;
-    assign CoreReadData=((CS!=Forward) && LoadFullyCovered) ?
-                        PendingData :
-                        (ForwardRAMRead ? MergedReadData : BusReadData);
+    assign CoreReadData=ForwardRAMRead ? MergedReadData : BusReadData;
 
     assign BusRequest=(CS==Drain) || (CS==Forward) ||
                       ((CS==Idle) &&
