@@ -13,10 +13,11 @@ module SystemModule #(
     parameter INSTRETHIGHADDR = 16'h4006,
     parameter TRAPCAUSEADDR = 16'h4007,
     parameter TRAPPCADDR    = 16'h4008,
-    parameter TRAPVALUEADDR = 16'h4009
+    parameter TRAPVALUEADDR = 16'h4009,
+    parameter ISSUECONTROLADDR = 16'h400A
 )
 (clk,reset,TrapValid,TrapCause,TrapPC,TrapValue,CommitValid,
- CommitValidSecond,RespReady,Address,
+ CommitValidSecond,EnableSecondIssue,RespReady,Address,
  ReceivedData,WriteStrobes,ResponseData,Busy,RdWr);
 
     input clk,reset,TrapValid,CommitValid,CommitValidSecond,Busy,RdWr;
@@ -25,6 +26,7 @@ module SystemModule #(
     input [3:0] WriteStrobes;
     output reg RespReady;
     output reg [31:0] ResponseData;
+    output reg EnableSecondIssue;
 
     reg [63:0] CycleCounter,InstructionRetiredCounter;
 
@@ -50,6 +52,17 @@ module SystemModule #(
                Return = 2'b10;
 
     reg [1:0] CS,NS;
+
+    // Benchmark control inherited from the physically tested 00B package.
+    // Reset keeps the original dual-issue behavior.
+    always@(posedge clk or posedge reset)
+    begin
+        if(reset)
+            EnableSecondIssue<=1'b1;
+        else if(CS==Idle && Busy && RdWr &&
+                Address==ISSUECONTROLADDR && WriteStrobes[0])
+            EnableSecondIssue<=ReceivedData[0];
+    end
 
     always@(posedge clk or posedge reset)
     begin
@@ -101,6 +114,7 @@ module SystemModule #(
             TRAPCAUSEADDR: ResponseData=TrapValid ? TrapCause : 32'b0;
             TRAPPCADDR:    ResponseData=TrapValid ? TrapPC : 32'b0;
             TRAPVALUEADDR: ResponseData=TrapValid ? TrapValue : 32'b0;
+            ISSUECONTROLADDR: ResponseData={31'b0,EnableSecondIssue};
             default:
             begin
                 ResponseData=32'b0;
