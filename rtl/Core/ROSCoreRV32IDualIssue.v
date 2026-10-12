@@ -1,10 +1,17 @@
 `timescale 1ns / 1ps
 
 // Four-stage, in-order, two-issue RV32I core. Lane 0 accepts every RV32I
-// instruction. Lane 1 accepts an independent integer ALU instruction only.
-// Both lanes retire together and in program order; the single data bus remains
-// owned by lane 0. See ARCHITECTURE.md for pairing and exception rules.
-module ROSCoreRV32IDualIssue(
+// instruction. Lane 1 accepts an independent integer ALU instruction or a
+// safe conditional branch; the single data bus remains owned by lane 0.
+// Both lanes retire together and in program order. See ARCHITECTURE_00C.md.
+module ROSCoreRV32IDualIssue #(
+    parameter EarlyLoadForward=1,
+    parameter FetchDuringMemoryWait=1,
+    parameter EarlyBranchResolution=1,
+    parameter BranchInSecondLane=1,
+    parameter RedirectPairCache=1,
+    parameter RedirectCacheIndexBits=3
+)(
     clk,
     reset,
     InstructionRequest,
@@ -23,6 +30,7 @@ module ROSCoreRV32IDualIssue(
     DataReady,
     DataError,
     StoreQueueEmpty,
+    EnableSecondIssue,
     TrapValid,
     TrapCause,
     TrapPC,
@@ -47,7 +55,7 @@ module ROSCoreRV32IDualIssue(
     output [3:0] DataByteEnable;
     input [31:0] DataReadData;
     input DataReady,DataError;
-    input StoreQueueEmpty;
+    input StoreQueueEmpty,EnableSecondIssue;
 
     output TrapValid;
     output [31:0] TrapCause,TrapPC,TrapValue;
@@ -81,6 +89,22 @@ module ROSCoreRV32IDualIssue(
     reg [31:0] FetchQueuePC [0:3];
     reg [31:0] FetchQueueInstruction [0:3];
     reg FetchQueueError [0:3];
+    // A small read-only instruction-pair replay cache shortens repeated
+    // branch-target refill. Lookup starts from a registered redirected PC,
+    // never from the EX target-adder output in the same cycle.
+    localparam RedirectCacheEntries=(1<<RedirectCacheIndexBits);
+    reg [RedirectCacheEntries-1:0] RedirectCacheValid;
+    reg [31:0] RedirectCacheTag [0:RedirectCacheEntries-1];
+    reg [31:0] RedirectCacheFirst [0:RedirectCacheEntries-1];
+    reg [31:0] RedirectCacheSecond [0:RedirectCacheEntries-1];
+    reg RedirectCacheErrorFirst [0:RedirectCacheEntries-1];
+    reg RedirectCacheErrorSecond [0:RedirectCacheEntries-1];
+    reg RedirectLookupPending;
+    wire [RedirectCacheIndexBits-1:0] RedirectCacheIndex=
+                                  FetchPC[RedirectCacheIndexBits+1:2];
+    wire RedirectCacheHit=RedirectPairCache && RedirectLookupPending &&
+         RedirectCacheValid[RedirectCacheIndex] &&
+         (RedirectCacheTag[RedirectCacheIndex]==FetchPC);
     wire IFIDValid=(FetchQueueCount!=3'd0);
     wire IFIDSecondAvailable=(FetchQueueCount>=3'd2);
     wire [1:0] FetchSecondIndex=FetchHead+2'd1;
@@ -105,15 +129,19 @@ module ROSCoreRV32IDualIssue(
     reg [3:0] IDEXALUOperation,IDEXNextPCOperation;
     reg IDEXExceptionValid;
     reg [31:0] IDEXExceptionCause,IDEXExceptionValue;
+    reg IDEXEarlyControlTransfer;
 
     reg IDEXSecondValid;
     reg [31:0] IDEXSecondPC,IDEXSecondInstruction;
     reg [31:0] IDEXSecondSourceData1,IDEXSecondSourceData2;
-    reg [31:0] IDEXSecondImmediateI,IDEXSecondImmediateU;
+    reg [31:0] IDEXSecondImmediateI,IDEXSecondImmediateB;
+    reg [31:0] IDEXSecondImmediateU;
     reg [4:0] IDEXSecondSourceRegister1,IDEXSecondSourceRegister2;
     reg [4:0] IDEXSecondDestinationRegister;
     reg [1:0] IDEXSecondALUOperandASelect,IDEXSecondALUOperandBSelect;
     reg [3:0] IDEXSecondALUOperation;
+    reg [3:0] IDEXSecondNextPCOperation;
+    reg IDEXSecondRegisterWriteEnable,IDEXSecondIsBranch;
 
     reg EXMEMValid;
     reg [31:0] EXMEMPC,EXMEMInstruction,EXMEMALUResult;
@@ -130,15 +158,44 @@ module ROSCoreRV32IDualIssue(
     reg [31:0] EXMEMSecondPC,EXMEMSecondInstruction;
     reg [31:0] EXMEMSecondALUResult;
     reg [4:0] EXMEMSecondDestinationRegister;
+    reg EXMEMSecondRegisterWriteEnable;
 
     // ---------------------------------------------------------------------
     // IF: external instruction interface
     // ---------------------------------------------------------------------
 
     wire FetchResponseValid=InstructionRequest && InstructionReady;
+    wire FetchFillValid=FetchResponseValid || RedirectCacheHit;
+    wire [31:0] FetchFillFirst=RedirectCacheHit ?
+                RedirectCacheFirst[RedirectCacheIndex] : InstructionData;
+    wire [31:0] FetchFillSecond=RedirectCacheHit ?
+                RedirectCacheSecond[RedirectCacheIndex] :
+                InstructionDataSecond;
+    wire FetchFillErrorFirst=RedirectCacheHit ?
+                RedirectCacheErrorFirst[RedirectCacheIndex] :
+                InstructionError;
+    wire FetchFillErrorSecond=RedirectCacheHit ?
+                RedirectCacheErrorSecond[RedirectCacheIndex] :
+                InstructionErrorSecond;
     wire [31:0] FetchPCPlus8=FetchPC+32'd8;
 
     assign InstructionAddress=FetchPC;
+
+    always@(posedge clk or posedge reset)
+    begin
+        if(reset)
+            RedirectCacheValid<={RedirectCacheEntries{1'b0}};
+        else if(FetchResponseValid)
+        begin
+            RedirectCacheTag[RedirectCacheIndex]<=FetchPC;
+            RedirectCacheFirst[RedirectCacheIndex]<=InstructionData;
+            RedirectCacheSecond[RedirectCacheIndex]<=InstructionDataSecond;
+            RedirectCacheErrorFirst[RedirectCacheIndex]<=InstructionError;
+            RedirectCacheErrorSecond[RedirectCacheIndex]<=
+                                                  InstructionErrorSecond;
+            RedirectCacheValid[RedirectCacheIndex]<=1'b1;
+        end
+    end
 
     // ---------------------------------------------------------------------
     // ID: strict instruction decode and register read
@@ -190,18 +247,65 @@ module ROSCoreRV32IDualIssue(
     .Funct7(DecodeFunct7),.ALUOperation(DecodeALUOperation));
 
     wire [31:0] DecodeSourceData1,DecodeSourceData2;
+    wire [31:0] DecodeControlSourceData1,DecodeControlSourceData2;
+
+    // Resolve independent control transfers one stage earlier. There is no
+    // ID forwarding path: a pending source producer forces EX resolution.
+    // The independent comparator reads the bank before write-through,
+    // removing the ID-side EX/MEM result-to-FetchPC path. EX forwarding
+    // remains for dependent transfers and needs separate timing analysis.
+    wire DecodeIsBranch=(DecodeNextPCOperation>=4'b0001) &&
+                        (DecodeNextPCOperation<=4'b0110);
+    wire DecodeIsDirectJump=(DecodeNextPCOperation==4'b0111);
+    wire DecodeIsIndirectJump=(DecodeNextPCOperation==4'b1000);
+    wire DecodeBranchUsesPendingRegister=
+        (IDEXValid && IDEXRegisterWriteEnable &&
+         (IDEXDestinationRegister!=5'b0) &&
+         ((IDEXDestinationRegister==DecodeSourceRegister1) ||
+          (IDEXDestinationRegister==DecodeSourceRegister2))) ||
+        (IDEXSecondValid &&
+         (IDEXSecondDestinationRegister!=5'b0) &&
+         ((IDEXSecondDestinationRegister==DecodeSourceRegister1) ||
+          (IDEXSecondDestinationRegister==DecodeSourceRegister2))) ||
+        (EXMEMValid && EXMEMRegisterWriteEnable &&
+         (EXMEMDestinationRegister!=5'b0) &&
+         ((EXMEMDestinationRegister==DecodeSourceRegister1) ||
+          (EXMEMDestinationRegister==DecodeSourceRegister2))) ||
+        (EXMEMSecondValid &&
+         (EXMEMSecondDestinationRegister!=5'b0) &&
+         ((EXMEMSecondDestinationRegister==DecodeSourceRegister1) ||
+          (EXMEMSecondDestinationRegister==DecodeSourceRegister2)));
+    wire DecodeBranchTaken;
+    wire [31:0] DecodeBranchTarget=IFIDPC+DecodeImmediateB;
+    wire [31:0] DecodeDirectJumpTarget=IFIDPC+DecodeImmediateJ;
+    wire [31:0] DecodeIndirectJumpTargetRaw=
+                DecodeControlSourceData1+DecodeImmediateI;
+    wire [31:0] DecodeIndirectJumpTarget=
+                {DecodeIndirectJumpTargetRaw[31:1],1'b0};
+    wire [31:0] DecodeEarlyTarget=DecodeIsBranch ? DecodeBranchTarget :
+                DecodeIsDirectJump ? DecodeDirectJumpTarget :
+                DecodeIndirectJumpTarget;
+
+    NextPCController DecodeBranchComparator
+    (.NextPCOperation(DecodeNextPCOperation),
+    .SourceData1(DecodeControlSourceData1),
+    .SourceData2(DecodeControlSourceData2),
+    .TakeControlTransfer(DecodeBranchTaken),
+    .TargetBaseIsRegister(),.TargetImmediateSelect());
+
     wire [2:0] DecodeSecondFunct3=IFIDInstructionSecond[14:12];
     wire [6:0] DecodeSecondFunct7=IFIDInstructionSecond[31:25];
     wire [4:0] DecodeSecondSourceRegister1=IFIDInstructionSecond[19:15];
     wire [4:0] DecodeSecondSourceRegister2=IFIDInstructionSecond[24:20];
     wire [4:0] DecodeSecondDestinationRegister=IFIDInstructionSecond[11:7];
-    wire [31:0] DecodeSecondImmediateI,DecodeSecondImmediateU;
+    wire [31:0] DecodeSecondImmediateI,DecodeSecondImmediateB;
+    wire [31:0] DecodeSecondImmediateU;
 
     ImmediateGenerator ImmediateGeneratorSecond
     (.Instruction(IFIDInstructionSecond[31:7]),
     .ImmediateI(DecodeSecondImmediateI),
     .ImmediateS(),
-    .ImmediateB(),
+    .ImmediateB(DecodeSecondImmediateB),
     .ImmediateU(DecodeSecondImmediateU),
     .ImmediateJ());
 
@@ -250,7 +354,9 @@ module ROSCoreRV32IDualIssue(
     .WriteData(RegisterWriteData),.WriteDataSecond(EXMEMSecondALUResult),
     .SourceData1(DecodeSourceData1),.SourceData2(DecodeSourceData2),
     .SourceData3(DecodeSecondSourceData1),
-    .SourceData4(DecodeSecondSourceData2));
+    .SourceData4(DecodeSecondSourceData2),
+    .SourceDataRaw1(DecodeControlSourceData1),
+    .SourceDataRaw2(DecodeControlSourceData2));
 
     reg DecodeExceptionValid;
     reg [31:0] DecodeExceptionCause,DecodeExceptionValue;
@@ -318,9 +424,13 @@ module ROSCoreRV32IDualIssue(
     // A pair is legal only if slot 1 is a pure integer producer and reads
     // neither a result produced by slot 0 nor a pending load result. A
     // rejected slot 1 is fetched again as slot 0; it is never discarded.
+    wire DecodeSecondIsBranch=(DecodeSecondNextPCOperation>=4'b0001) &&
+                              (DecodeSecondNextPCOperation<=4'b0110);
     wire DecodeSecondUsesSource1=(IFIDInstructionSecond[6:0]==7'b0110011) ||
-          (IFIDInstructionSecond[6:0]==7'b0010011);
-    wire DecodeSecondUsesSource2=(IFIDInstructionSecond[6:0]==7'b0110011);
+          (IFIDInstructionSecond[6:0]==7'b0010011) ||
+          DecodeSecondIsBranch;
+    wire DecodeSecondUsesSource2=(IFIDInstructionSecond[6:0]==7'b0110011) ||
+          DecodeSecondIsBranch;
     wire DecodeSecondALUClass=DecodeSecondUsesSource1 ||
           (IFIDInstructionSecond[6:0]==7'b0110111) ||
           (IFIDInstructionSecond[6:0]==7'b0010111);
@@ -340,21 +450,45 @@ module ROSCoreRV32IDualIssue(
             DecodeSecondSourceRegister1==IDEXDestinationRegister) ||
            (DecodeSecondUsesSource2 &&
             DecodeSecondSourceRegister2==IDEXDestinationRegister));
-    wire PairIssue=IFIDSecondAvailable && !IFIDInstructionErrorSecond &&
-          !DecodeExceptionValid && (DecodeNextPCOperation==4'b0) &&
-          DecodeSecondInstructionValid && DecodeSecondALUClass &&
+    // A branch in lane 1 that consumes a preceding result is retried
+    // in lane 0 after that result reaches the register bank.
+    wire PairSecondControlDependency=DecodeSecondIsBranch &&
+          ((IDEXValid && IDEXRegisterWriteEnable &&
+            (IDEXDestinationRegister!=5'b0) &&
+            ((DecodeSecondSourceRegister1==IDEXDestinationRegister) ||
+             (DecodeSecondSourceRegister2==IDEXDestinationRegister))) ||
+           (IDEXSecondValid && IDEXSecondRegisterWriteEnable &&
+            (IDEXSecondDestinationRegister!=5'b0) &&
+            ((DecodeSecondSourceRegister1==IDEXSecondDestinationRegister) ||
+             (DecodeSecondSourceRegister2==IDEXSecondDestinationRegister))));
+    wire PairSecondALU=DecodeSecondALUClass &&
           DecodeSecondRegisterWriteEnable &&
+          (DecodeSecondNextPCOperation==4'b0);
+    // PC is word-aligned. A B-immediate with bit 1 set would trap in RV32I;
+    // keep that branch in lane 0 so its precise exception path is unchanged.
+    wire PairSecondBranch=BranchInSecondLane && DecodeSecondIsBranch &&
+          !IFIDInstructionSecond[8] && DecodeRegisterWriteEnable &&
+          !DecodeMemoryReadRequest && !DecodeMemoryWriteRequest &&
+          !PairSecondControlDependency;
+    wire PairIssue=EnableSecondIssue && IFIDSecondAvailable &&
+          !IFIDInstructionErrorSecond &&
+          !DecodeExceptionValid && (DecodeNextPCOperation==4'b0) &&
+          DecodeSecondInstructionValid &&
+          (PairSecondALU || PairSecondBranch) &&
           !DecodeSecondMemoryReadRequest &&
           !DecodeSecondMemoryWriteRequest &&
-          (DecodeSecondNextPCOperation==4'b0) &&
           !DecodeSecondEnvironmentCall && !DecodeSecondBreakpoint &&
           !PairReadAfterWrite && !PairWriteAfterWrite &&
           !PairSecondLoadUse;
 
+    // Only a committed lane-1 register producer may source a bypass.
+    // A lane-1 branch is valid but its B-immediate overlaps the rd field.
     wire ForwardSecondToFirst=EXMEMSecondValid &&
+          EXMEMSecondRegisterWriteEnable &&
           (EXMEMSecondDestinationRegister!=5'b0) &&
           (IDEXSourceRegister1==EXMEMSecondDestinationRegister);
     wire ForwardSecondToSecond=EXMEMSecondValid &&
+          EXMEMSecondRegisterWriteEnable &&
           (EXMEMSecondDestinationRegister!=5'b0) &&
           (IDEXSourceRegister2==EXMEMSecondDestinationRegister);
     wire [31:0] ExecuteSourceData1=ForwardSecondToFirst ?
@@ -373,9 +507,11 @@ module ROSCoreRV32IDualIssue(
           (EXMEMDestinationRegister!=5'b0) &&
           (IDEXSecondSourceRegister2==EXMEMDestinationRegister);
     wire ForwardSecondToThird=EXMEMSecondValid &&
+          EXMEMSecondRegisterWriteEnable &&
           (EXMEMSecondDestinationRegister!=5'b0) &&
           (IDEXSecondSourceRegister1==EXMEMSecondDestinationRegister);
     wire ForwardSecondToFourth=EXMEMSecondValid &&
+          EXMEMSecondRegisterWriteEnable &&
           (EXMEMSecondDestinationRegister!=5'b0) &&
           (IDEXSecondSourceRegister2==EXMEMSecondDestinationRegister);
     wire [31:0] ExecuteSecondSourceData1=ForwardSecondToThird ?
@@ -384,6 +520,11 @@ module ROSCoreRV32IDualIssue(
     wire [31:0] ExecuteSecondSourceData2=ForwardSecondToFourth ?
           EXMEMSecondALUResult : ForwardFirstToFourth ? RegisterWriteData :
           IDEXSecondSourceData2;
+    // Control transfers consume only operands captured in ID/EX. Any
+    // immediately preceding producer gets one decode bubble, including
+    // a load; this removes the entire MEM-to-PC data bypass.
+    wire [31:0] ExecuteSecondControlData1=IDEXSecondSourceData1;
+    wire [31:0] ExecuteSecondControlData2=IDEXSecondSourceData2;
     wire [31:0] ExecuteSecondPCPlus4=IDEXSecondPC+32'd4;
 
     reg [31:0] ExecuteSecondALUOperandA,ExecuteSecondALUOperandB;
@@ -416,6 +557,17 @@ module ROSCoreRV32IDualIssue(
     .OperandB(ExecuteSecondALUOperandB),
     .Operation(IDEXSecondALUOperation),
     .Result(ExecuteSecondALUResult));
+    wire ExecuteSecondBranchTaken;
+
+    NextPCController SecondBranchComparator
+    (.NextPCOperation(IDEXSecondNextPCOperation),
+    .SourceData1(ExecuteSecondControlData1),
+    .SourceData2(ExecuteSecondControlData2),
+    .TakeControlTransfer(ExecuteSecondBranchTaken),
+    .TargetBaseIsRegister(),.TargetImmediateSelect());
+
+    wire [31:0] ExecuteSecondBranchTarget=
+                IDEXSecondPC+IDEXSecondImmediateB;
     wire [31:0] ExecutePCPlus4=IDEXPC+32'd4;
 
     reg [31:0] ExecuteALUOperandA,ExecuteALUOperandB;
@@ -450,10 +602,13 @@ module ROSCoreRV32IDualIssue(
 
     wire ExecuteTakeControlTransfer,ExecuteTargetBaseIsRegister;
     wire [1:0] ExecuteTargetImmediateSelect;
+    wire [31:0] ExecuteControlData1=IDEXSourceData1;
+    wire [31:0] ExecuteControlData2=IDEXSourceData2;
 
     NextPCController NextPCController
     (.NextPCOperation(IDEXNextPCOperation),
-    .SourceData1(ExecuteSourceData1),.SourceData2(ExecuteSourceData2),
+    .SourceData1(ExecuteControlData1),
+    .SourceData2(ExecuteControlData2),
     .TakeControlTransfer(ExecuteTakeControlTransfer),
     .TargetBaseIsRegister(ExecuteTargetBaseIsRegister),
     .TargetImmediateSelect(ExecuteTargetImmediateSelect));
@@ -471,7 +626,7 @@ module ROSCoreRV32IDualIssue(
     end
 
     wire [31:0] ExecuteControlTransferBase=ExecuteTargetBaseIsRegister ?
-                ExecuteSourceData1 : IDEXPC;
+                ExecuteControlData1 : IDEXPC;
     wire [31:0] ExecuteControlTransferTargetRaw=
                 ExecuteControlTransferBase+ExecuteControlTransferOffset;
     wire [31:0] ExecuteControlTransferTarget=
@@ -584,7 +739,8 @@ module ROSCoreRV32IDualIssue(
     assign RegisterFileWriteEnable=EXMEMComplete &&
            EXMEMRegisterWriteEnable && !MemoryExceptionValid && !TrapValid;
     assign RegisterFileWriteEnableSecond=EXMEMComplete &&
-           EXMEMSecondValid && !MemoryExceptionValid && !TrapValid;
+           EXMEMSecondValid && EXMEMSecondRegisterWriteEnable &&
+           !MemoryExceptionValid && !TrapValid;
 
     wire RetireTrapRequest=EXMEMComplete && MemoryExceptionValid &&
                            !TrapValid;
@@ -604,19 +760,58 @@ module ROSCoreRV32IDualIssue(
     assign CommitInstructionSecond=EXMEMSecondInstruction;
 
     // A taken transfer or an exception discovered in EX invalidates both
-    // younger stages. The dedicated branch comparator is therefore outside
-    // the ALU while still consuming forwarded EX operands.
+    // younger stages. Control operands from a preceding ALU producer are
+    // captured after a decode bubble, not forwarded through the PC path.
+    wire SecondControlRedirect=IDEXSecondValid && IDEXSecondIsBranch &&
+                               ExecuteSecondBranchTaken;
     wire ControlRedirect=IDEXValid && !ExecuteExceptionValid &&
-                         ExecuteTakeControlTransfer && !MemoryWait &&
+                         ((ExecuteTakeControlTransfer ^
+                           IDEXEarlyControlTransfer) ||
+                          SecondControlRedirect) && !MemoryWait &&
                          !RetireTrapRequest && !TrapValid;
+    wire [31:0] ExecuteRedirectTarget=SecondControlRedirect ?
+                ExecuteSecondBranchTarget :
+                ExecuteTakeControlTransfer ?
+                ExecuteControlTransferTarget : ExecutePCPlus4;
     wire ExecuteFlush=IDEXValid &&
                       (ControlRedirect || ExecuteExceptionValid);
-    wire LoadUseBubble=LoadUseHazard && !MemoryWait && !ExecuteFlush &&
+    // EXMEM keeps a pending load stable until DataReady. Its dependent
+    // instruction may occupy ID/EX during that wait: it executes only on
+    // the response cycle, when the existing MEM-to-EX bypass is valid.
+    // The switch permits a controlled timing comparison with the 00B bubble.
+    wire LoadUseBubble=!EarlyLoadForward && LoadUseHazard &&
+                       !MemoryWait && !ExecuteFlush &&
                        !RetireTrapRequest && !TrapValid;
+    wire DecodeControlUsesSource1=DecodeIsBranch || DecodeIsIndirectJump;
+    wire DecodeControlUsesSource2=DecodeIsBranch;
+    wire ControlDependencyBubble=IFIDValid && DecodeInstructionValid &&
+         !DecodeExceptionValid &&
+         ((IDEXValid && IDEXRegisterWriteEnable &&
+           (IDEXDestinationRegister!=5'b0) &&
+           ((DecodeControlUsesSource1 &&
+             (DecodeSourceRegister1==IDEXDestinationRegister)) ||
+            (DecodeControlUsesSource2 &&
+             (DecodeSourceRegister2==IDEXDestinationRegister)))) ||
+          (IDEXSecondValid && IDEXSecondRegisterWriteEnable &&
+           (IDEXSecondDestinationRegister!=5'b0) &&
+           ((DecodeControlUsesSource1 &&
+             (DecodeSourceRegister1==IDEXSecondDestinationRegister)) ||
+            (DecodeControlUsesSource2 &&
+             (DecodeSourceRegister2==IDEXSecondDestinationRegister))))) &&
+         !MemoryWait && !ExecuteFlush &&
+         !RetireTrapRequest && !TrapValid;
+    wire DecodeIssueBubble=LoadUseBubble || ControlDependencyBubble;
+    wire EarlyControlRedirect=EarlyBranchResolution && IFIDValid &&
+         (DecodeIsBranch || DecodeIsDirectJump || DecodeIsIndirectJump) &&
+         DecodeInstructionValid && !DecodeExceptionValid &&
+         (DecodeIsDirectJump || !DecodeBranchUsesPendingRegister) &&
+         DecodeBranchTaken && (DecodeEarlyTarget[1:0]==2'b00) &&
+         !MemoryWait && !ExecuteFlush && !DecodeIssueBubble &&
+         !RetireTrapRequest && !TrapValid;
     /* verilator lint_off UNUSEDSIGNAL */
     wire PairSerialized=IFIDSecondAvailable && !PairIssue &&
                     !DecodeExceptionValid &&
-                    !MemoryWait && !LoadUseBubble && !ExecuteFlush &&
+                    !MemoryWait && !DecodeIssueBubble && !ExecuteFlush &&
                     !RetireTrapRequest && !TrapValid;
     /* verilator lint_on UNUSEDSIGNAL */
     wire [1:0] IssueCount=PairIssue ? 2'd2 :
@@ -625,14 +820,20 @@ module ROSCoreRV32IDualIssue(
 
     // Keep this name stable because the demonstration waveform exports it.
     /* verilator lint_off UNUSEDSIGNAL */
-    wire ProcessorStall=MemoryWait || LoadUseBubble || ExecuteFlush ||
+    wire ProcessorStall=MemoryWait || DecodeIssueBubble || ExecuteFlush ||
                         RetireTrapRequest || TrapValid;
     /* verilator lint_on UNUSEDSIGNAL */
 
-    assign InstructionRequest=!reset && !TrapValid && !MemoryWait &&
-                              !LoadUseBubble && !ExecuteFlush &&
+    // A blocked data access freezes issue, not the instruction queue. Only
+    // fetch into its two free slots; never overwrite unissued instructions.
+    assign InstructionRequest=!reset && !TrapValid &&
+                              !DecodeIssueBubble && !ExecuteFlush &&
+                              !EarlyControlRedirect &&
+                              !RedirectCacheHit &&
                               !RetireTrapRequest &&
-                              (QueueRemaining<=3'd2);
+                              ((FetchDuringMemoryWait &&
+                                (FetchQueueCount<=3'd2)) ||
+                               (!MemoryWait && (QueueRemaining<=3'd2)));
 
     // ---------------------------------------------------------------------
     // Pipeline register control
@@ -646,6 +847,7 @@ module ROSCoreRV32IDualIssue(
             FetchHead<=2'b0;
             FetchTail<=2'b0;
             FetchQueueCount<=3'b0;
+            RedirectLookupPending<=1'b0;
 
             IDEXValid<=1'b0;
             IDEXPC<=32'b0;
@@ -673,6 +875,7 @@ module ROSCoreRV32IDualIssue(
             IDEXExceptionValid<=1'b0;
             IDEXExceptionCause<=32'b0;
             IDEXExceptionValue<=32'b0;
+            IDEXEarlyControlTransfer<=1'b0;
 
             IDEXSecondValid<=1'b0;
             IDEXSecondPC<=32'b0;
@@ -680,6 +883,7 @@ module ROSCoreRV32IDualIssue(
             IDEXSecondSourceData1<=32'b0;
             IDEXSecondSourceData2<=32'b0;
             IDEXSecondImmediateI<=32'b0;
+            IDEXSecondImmediateB<=32'b0;
             IDEXSecondImmediateU<=32'b0;
             IDEXSecondSourceRegister1<=5'b0;
             IDEXSecondSourceRegister2<=5'b0;
@@ -687,6 +891,9 @@ module ROSCoreRV32IDualIssue(
             IDEXSecondALUOperandASelect<=2'b0;
             IDEXSecondALUOperandBSelect<=2'b0;
             IDEXSecondALUOperation<=4'b0;
+            IDEXSecondNextPCOperation<=4'b0;
+            IDEXSecondRegisterWriteEnable<=1'b0;
+            IDEXSecondIsBranch<=1'b0;
 
             EXMEMValid<=1'b0;
             EXMEMPC<=32'b0;
@@ -709,12 +916,14 @@ module ROSCoreRV32IDualIssue(
             EXMEMSecondInstruction<=32'h0000_0013;
             EXMEMSecondALUResult<=32'b0;
             EXMEMSecondDestinationRegister<=5'b0;
+            EXMEMSecondRegisterWriteEnable<=1'b0;
         end
         else if(RetireTrapRequest || TrapValid)
         begin
             FetchHead<=2'b0;
             FetchTail<=2'b0;
             FetchQueueCount<=3'b0;
+            RedirectLookupPending<=1'b0;
             IDEXValid<=1'b0;
             IDEXSecondValid<=1'b0;
             EXMEMValid<=1'b0;
@@ -722,8 +931,24 @@ module ROSCoreRV32IDualIssue(
         end
         else if(MemoryWait)
         begin
-            // The bus owns MEM/WB until it asserts DataReady. Every younger
-            // instruction remains stable, including a forwarded store value.
+            // The bus owns MEM/WB until DataReady. ID/EX and all younger
+            // decoded state remain stable; only independent IF fill runs.
+            if(RedirectLookupPending)
+                RedirectLookupPending<=1'b0;
+            if((FetchDuringMemoryWait && FetchResponseValid) ||
+               RedirectCacheHit)
+            begin
+                FetchQueuePC[FetchTail]<=FetchPC;
+                FetchQueuePC[FetchTail+2'd1]<=FetchPC+32'd4;
+                FetchQueueInstruction[FetchTail]<=FetchFillFirst;
+                FetchQueueInstruction[FetchTail+2'd1]<=
+                                        FetchFillSecond;
+                FetchQueueError[FetchTail]<=FetchFillErrorFirst;
+                FetchQueueError[FetchTail+2'd1]<=FetchFillErrorSecond;
+                FetchTail<=FetchTail+2'd2;
+                FetchQueueCount<=FetchQueueCount+3'd2;
+                FetchPC<=FetchPCPlus8;
+            end
         end
         else
         begin
@@ -748,20 +973,23 @@ module ROSCoreRV32IDualIssue(
             EXMEMSecondInstruction<=IDEXSecondInstruction;
             EXMEMSecondALUResult<=ExecuteSecondALUResult;
             EXMEMSecondDestinationRegister<=IDEXSecondDestinationRegister;
+            EXMEMSecondRegisterWriteEnable<=IDEXSecondRegisterWriteEnable;
 
             if(ExecuteFlush)
             begin
                 FetchHead<=2'b0;
                 FetchTail<=2'b0;
                 FetchQueueCount<=3'b0;
+                RedirectLookupPending<=ControlRedirect;
                 IDEXValid<=1'b0;
                 IDEXSecondValid<=1'b0;
                 if(ControlRedirect)
-                    FetchPC<=ExecuteControlTransferTarget;
+                    FetchPC<=ExecuteRedirectTarget;
             end
-            else if(LoadUseBubble)
+            else if(DecodeIssueBubble)
             begin
-                // Advance the load, hold IF/ID and inject one bubble into EX.
+                // The producer advances while IF/ID waits; the following
+                // cycle captures its write-through result into ID/EX.
                 IDEXValid<=1'b0;
                 IDEXSecondValid<=1'b0;
             end
@@ -793,6 +1021,7 @@ module ROSCoreRV32IDualIssue(
                 IDEXExceptionValid<=DecodeExceptionValid;
                 IDEXExceptionCause<=DecodeExceptionCause;
                 IDEXExceptionValue<=DecodeExceptionValue;
+                IDEXEarlyControlTransfer<=EarlyControlRedirect;
 
                 IDEXSecondValid<=PairIssue;
                 IDEXSecondPC<=IFIDPC+32'd4;
@@ -800,6 +1029,7 @@ module ROSCoreRV32IDualIssue(
                 IDEXSecondSourceData1<=DecodeSecondSourceData1;
                 IDEXSecondSourceData2<=DecodeSecondSourceData2;
                 IDEXSecondImmediateI<=DecodeSecondImmediateI;
+                IDEXSecondImmediateB<=DecodeSecondImmediateB;
                 IDEXSecondImmediateU<=DecodeSecondImmediateU;
                 IDEXSecondSourceRegister1<=DecodeSecondSourceRegister1;
                 IDEXSecondSourceRegister2<=DecodeSecondSourceRegister2;
@@ -807,21 +1037,37 @@ module ROSCoreRV32IDualIssue(
                 IDEXSecondALUOperandASelect<=DecodeSecondALUOperandASelect;
                 IDEXSecondALUOperandBSelect<=DecodeSecondALUOperandBSelect;
                 IDEXSecondALUOperation<=DecodeSecondALUOperation;
+                IDEXSecondNextPCOperation<=DecodeSecondNextPCOperation;
+                IDEXSecondRegisterWriteEnable<=DecodeSecondRegisterWriteEnable;
+                IDEXSecondIsBranch<=PairSecondBranch;
 
-                FetchHead<=FetchHead+IssueCount;
-                FetchQueueCount<=QueueRemaining+
-                                 (FetchResponseValid ? 3'd2 : 3'd0);
-                if(FetchResponseValid)
+                if(EarlyControlRedirect)
                 begin
-                    FetchQueuePC[FetchTail]<=FetchPC;
-                    FetchQueuePC[FetchTail+2'd1]<=FetchPC+32'd4;
-                    FetchQueueInstruction[FetchTail]<=InstructionData;
-                    FetchQueueInstruction[FetchTail+2'd1]<=
-                                            InstructionDataSecond;
-                    FetchQueueError[FetchTail]<=InstructionError;
-                    FetchQueueError[FetchTail+2'd1]<=InstructionErrorSecond;
-                    FetchTail<=FetchTail+2'd2;
-                    FetchPC<=FetchPCPlus8;
+                    FetchHead<=2'b0;
+                    FetchTail<=2'b0;
+                    FetchQueueCount<=3'b0;
+                    RedirectLookupPending<=1'b1;
+                    FetchPC<=DecodeEarlyTarget;
+                end
+                else
+                begin
+                    if(RedirectLookupPending)
+                        RedirectLookupPending<=1'b0;
+                    FetchHead<=FetchHead+IssueCount;
+                    FetchQueueCount<=QueueRemaining+
+                                     (FetchFillValid ? 3'd2 : 3'd0);
+                    if(FetchFillValid)
+                    begin
+                        FetchQueuePC[FetchTail]<=FetchPC;
+                        FetchQueuePC[FetchTail+2'd1]<=FetchPC+32'd4;
+                        FetchQueueInstruction[FetchTail]<=FetchFillFirst;
+                        FetchQueueInstruction[FetchTail+2'd1]<=
+                                                FetchFillSecond;
+                        FetchQueueError[FetchTail]<=FetchFillErrorFirst;
+                        FetchQueueError[FetchTail+2'd1]<=FetchFillErrorSecond;
+                        FetchTail<=FetchTail+2'd2;
+                        FetchPC<=FetchPCPlus8;
+                    end
                 end
             end
         end

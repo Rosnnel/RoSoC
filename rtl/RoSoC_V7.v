@@ -13,7 +13,13 @@ module RoSoC_V7 #(
     parameter DataFile0 = "",
     parameter DataFile1 = "",
     parameter DataFile2 = "",
-    parameter DataFile3 = ""
+    parameter DataFile3 = "",
+    parameter EarlyLoadForward = 1,
+    parameter FetchDuringMemoryWait = 1,
+    parameter EarlyBranchResolution = 1,
+    parameter BranchInSecondLane = 1,
+    parameter RedirectPairCache = 1,
+    parameter RedirectCacheIndexBits = 3
 )
 (clk,reset,GPIOInput,GPIOOutput,GPIODirection,UART0RX,UART0TX,UART1RX,UART1TX,
  DOUT,CS_n,SCLK,DIN,
@@ -60,8 +66,15 @@ module RoSoC_V7 #(
     wire [31:0] BufferedDataAddress,BufferedDataWriteData;
     wire [31:0] BufferedDataReadData;
     wire [3:0] BufferedDataByteEnable;
+    wire EnableSecondIssue;
 
-    ROSCoreRV32IDualIssue CORE
+    ROSCoreRV32IDualIssue #(
+    .EarlyLoadForward(EarlyLoadForward),
+    .FetchDuringMemoryWait(FetchDuringMemoryWait),
+    .EarlyBranchResolution(EarlyBranchResolution),
+    .BranchInSecondLane(BranchInSecondLane),
+    .RedirectPairCache(RedirectPairCache),
+    .RedirectCacheIndexBits(RedirectCacheIndexBits)) CORE
     (.clk(clk),.reset(reset),.InstructionRequest(InstructionRequest),
     .InstructionAddress(InstructionAddress),.InstructionData(InstructionData),
     .InstructionDataSecond(InstructionDataSecond),
@@ -72,6 +85,7 @@ module RoSoC_V7 #(
     .DataByteEnable(CoreDataByteEnable),.DataReadData(CoreDataReadData),
     .DataReady(CoreDataReady),.DataError(CoreDataError),
     .StoreQueueEmpty(StoreQueueEmpty),
+    .EnableSecondIssue(EnableSecondIssue),
     .TrapValid(CoreTrapValid),
     .TrapCause(TrapCause),.TrapPC(TrapPC),.TrapValue(TrapValue),
     .CommitValid(CommitValid),.CommitPC(CommitPC),
@@ -193,10 +207,12 @@ module RoSoC_V7 #(
     .FEATURESADDR(16'h4002),.CYCLELOWADDR(16'h4003),
     .CYCLEHIGHADDR(16'h4004),.INSTRETLOWADDR(16'h4005),
     .INSTRETHIGHADDR(16'h4006),.TRAPCAUSEADDR(16'h4007),
-    .TRAPPCADDR(16'h4008),.TRAPVALUEADDR(16'h4009)) SystemModule
+    .TRAPPCADDR(16'h4008),.TRAPVALUEADDR(16'h4009),
+    .ISSUECONTROLADDR(16'h400A)) SystemModule
     (.clk(clk),.reset(reset),.TrapValid(TrapValid),.TrapCause(TrapCause),
     .TrapPC(TrapPC),.TrapValue(TrapValue),.CommitValid(CommitValid),
     .CommitValidSecond(CommitValidSecond),
+    .EnableSecondIssue(EnableSecondIssue),
     .RespReady(SystemRespReady),
     .Address(SystemAddress),.ReceivedData(SystemReceivedData),
     .WriteStrobes(SystemWriteStrobes),.ResponseData(SystemResponseData),
