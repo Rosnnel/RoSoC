@@ -9,7 +9,7 @@ module DualIssueRegisterFile #(parameter Width=32, NREGS=32)
 (clk,WriteEnable,WriteEnableSecond,SourceRegister1,SourceRegister2,
  SourceRegister3,SourceRegister4,DestinationRegister,
  DestinationRegisterSecond,WriteData,WriteDataSecond,SourceData1,
- SourceData2,SourceData3,SourceData4);
+ SourceData2,SourceData3,SourceData4,SourceDataRaw1,SourceDataRaw2);
 
     localparam RegLines=$clog2(NREGS);
 
@@ -20,8 +20,16 @@ module DualIssueRegisterFile #(parameter Width=32, NREGS=32)
     input [Width-1:0] WriteData,WriteDataSecond;
     output reg [Width-1:0] SourceData1,SourceData2;
     output reg [Width-1:0] SourceData3,SourceData4;
+    output [Width-1:0] SourceDataRaw1,SourceDataRaw2;
 
     reg [Width-1:0] Registers [0:NREGS-1];
+
+    // Decode may resolve an independent control transfer without the
+    // write-through path. Pending producers are rejected by the core.
+    assign SourceDataRaw1=(SourceRegister1==0) ?
+                          {Width{1'b0}} : Registers[SourceRegister1];
+    assign SourceDataRaw2=(SourceRegister2==0) ?
+                          {Width{1'b0}} : Registers[SourceRegister2];
 
     always@(posedge clk)
     begin
