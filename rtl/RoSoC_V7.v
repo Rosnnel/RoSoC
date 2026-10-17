@@ -3,9 +3,12 @@
 
 `timescale 1ns / 1ps
 `include "RoSoC_V7_MemoryMap.vh"
+`include "RoSCore_Profile.vh"
 
 module RoSoC_V7 #(
     parameter SysClk = 50000000,
+    parameter EnableM = 1,
+    parameter PhysicalLanes = 2,
     parameter InstructionDepth = 4096,
     parameter DataDepth = 8192,
     parameter InstructionFileEven = "",
@@ -67,8 +70,12 @@ module RoSoC_V7 #(
     wire [31:0] BufferedDataReadData;
     wire [3:0] BufferedDataByteEnable;
     wire EnableSecondIssue;
+    wire [`ROS_PROFILE_COUNT-1:0] CoreProfileEvents;
+    wire [15:0] CoreProfileRawMask;
 
     ROSCoreRV32IDualIssue #(
+    .EnableM(EnableM),
+    .PhysicalLanes(PhysicalLanes),
     .EarlyLoadForward(EarlyLoadForward),
     .FetchDuringMemoryWait(FetchDuringMemoryWait),
     .EarlyBranchResolution(EarlyBranchResolution),
@@ -92,7 +99,8 @@ module RoSoC_V7 #(
     .CommitInstruction(CommitInstruction),
     .CommitValidSecond(CommitValidSecond),
     .CommitPCSecond(CommitPCSecond),
-    .CommitInstructionSecond(CommitInstructionSecond));
+    .CommitInstructionSecond(CommitInstructionSecond),
+    .ProfileEvents(CoreProfileEvents),.ProfileRawMask(CoreProfileRawMask));
 
     DualIssueInstructionMemory #(.Depth(InstructionDepth),
     .InstructionFileEven(InstructionFileEven),
@@ -181,6 +189,7 @@ module RoSoC_V7 #(
     wire [15:0] UART1Address,PWMAddress,ADCCICAddress,SPIAddress,MACAddress;
 
     wire [31:0] SystemReceivedData,SystemResponseData,SystemPRDATA;
+    wire [31:0] SystemBaseResponseData,ProfileReadData;
     wire [31:0] GPIOReceivedData,GPIOResponseData,GPIOPRDATA;
     wire [31:0] TimerReceivedData,TimerResponseData,TimerPRDATA;
     wire [31:0] UART0ReceivedData,UART0ResponseData,UART0PRDATA;
@@ -203,7 +212,8 @@ module RoSoC_V7 #(
     .ReceivedData(SystemReceivedData),.WriteStrobes(SystemWriteStrobes),
     .ResponseData(SystemResponseData),.Busy(SystemBusy),.RdWr(SystemRdWr));
 
-    SystemModule #(.IDADDR(16'h4000),.VERSIONADDR(16'h4001),
+    SystemModule #(.PhysicalLanes(PhysicalLanes),
+    .IDADDR(16'h4000),.VERSIONADDR(16'h4001),
     .FEATURESADDR(16'h4002),.CYCLELOWADDR(16'h4003),
     .CYCLEHIGHADDR(16'h4004),.INSTRETLOWADDR(16'h4005),
     .INSTRETHIGHADDR(16'h4006),.TRAPCAUSEADDR(16'h4007),
@@ -215,8 +225,22 @@ module RoSoC_V7 #(
     .EnableSecondIssue(EnableSecondIssue),
     .RespReady(SystemRespReady),
     .Address(SystemAddress),.ReceivedData(SystemReceivedData),
-    .WriteStrobes(SystemWriteStrobes),.ResponseData(SystemResponseData),
+    .WriteStrobes(SystemWriteStrobes),.ResponseData(SystemBaseResponseData),
     .Busy(SystemBusy),.RdWr(SystemRdWr));
+
+    // Reuse the existing System APB response timing. Commands occur only on
+    // architectural store retirement, never merely because Busy is held.
+    wire ProfileCommand=CommitValid && CoreDataRequest && CoreDataWrite &&
+                        CoreDataAddress==`ROS_PROFILE_BASE;
+    wire ProfileRead=(SystemAddress>=16'h40C0) && (SystemAddress<=16'h40FF);
+    assign SystemResponseData=ProfileRead ? ProfileReadData : SystemBaseResponseData;
+
+    PerformanceMonitor #(.EnableM(EnableM),.PhysicalLanes(PhysicalLanes)) PerformanceMonitor
+    (.clk(clk),.reset(reset),.Events(CoreProfileEvents),.RawMask(CoreProfileRawMask),
+    .CommandValid(ProfileCommand),.CommandData(CoreDataWriteData),
+    .CommandStrobes(CoreDataByteEnable),.TrapValid(CoreTrapValid),
+    .SecondIssueEnabled(EnableSecondIssue),.ReadOffset(SystemAddress[5:0]),
+    .ReadData(ProfileReadData));
 
     APBCompleter GPIOCompleter
     (.PCLK(clk),.reset(reset),.PSEL(PSEL[1]),.PWRITE(PWRITE),

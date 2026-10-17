@@ -1,10 +1,14 @@
 `timescale 1ns / 1ps
+`include "RoSCore_Profile.vh"
 
 // Four-stage, in-order, two-issue RV32I core. Lane 0 accepts every RV32I
 // instruction. Lane 1 accepts an independent integer ALU instruction or a
 // safe conditional branch; the single data bus remains owned by lane 0.
-// Both lanes retire together and in program order. See ARCHITECTURE_00C.md.
+// Both lanes retire together and in program order. M, when enabled, uses
+// only lane 0 without a companion; EX waits while older MEM/WB drains once.
 module ROSCoreRV32IDualIssue #(
+    parameter EnableM=1,
+    parameter PhysicalLanes=2,
     parameter EarlyLoadForward=1,
     parameter FetchDuringMemoryWait=1,
     parameter EarlyBranchResolution=1,
@@ -40,7 +44,9 @@ module ROSCoreRV32IDualIssue #(
     CommitInstruction,
     CommitValidSecond,
     CommitPCSecond,
-    CommitInstructionSecond
+    CommitInstructionSecond,
+    ProfileEvents,
+    ProfileRawMask
 );
 
     input clk,reset;
@@ -64,6 +70,11 @@ module ROSCoreRV32IDualIssue #(
     output [31:0] CommitPC,CommitInstruction;
     output CommitValidSecond;
     output [31:0] CommitPCSecond,CommitInstructionSecond;
+
+    // Internal experimental observer, identical in the four study cells.
+    // No event feeds back into issue, retirement or either memory interface.
+    output [`ROS_PROFILE_COUNT-1:0] ProfileEvents;
+    output [15:0] ProfileRawMask;
 
     localparam [31:0] InstructionAddressMisalignedCause=32'd0;
     localparam [31:0] InstructionAccessFaultCause=32'd1;
@@ -130,6 +141,8 @@ module ROSCoreRV32IDualIssue #(
     reg IDEXExceptionValid;
     reg [31:0] IDEXExceptionCause,IDEXExceptionValue;
     reg IDEXEarlyControlTransfer;
+    reg IDEXIsMulDiv;
+    reg MulDivStarted;
 
     reg IDEXSecondValid;
     reg [31:0] IDEXSecondPC,IDEXSecondInstruction;
@@ -224,7 +237,7 @@ module ROSCoreRV32IDualIssue #(
     wire [1:0] DecodeMemoryAccessSize;
     wire [3:0] DecodeNextPCOperation;
 
-    ControlUnit ControlUnit
+    ControlUnit #(.EnableM(EnableM)) ControlUnit
     (.Instruction(IFIDInstruction),
     .RegisterWriteEnable(DecodeRegisterWriteEnable),
     .ALUDecodeMode(DecodeALUMode),
@@ -239,6 +252,10 @@ module ROSCoreRV32IDualIssue #(
     .InstructionValid(DecodeInstructionValid),
     .EnvironmentCall(DecodeEnvironmentCall),
     .Breakpoint(DecodeBreakpoint));
+
+    wire DecodeIsMulDiv=EnableM && DecodeInstructionValid &&
+         (IFIDInstruction[6:0]==7'b0110011) &&
+         (DecodeFunct7==7'b0000001);
 
     wire [3:0] DecodeALUOperation;
 
@@ -301,13 +318,21 @@ module ROSCoreRV32IDualIssue #(
     wire [31:0] DecodeSecondImmediateI,DecodeSecondImmediateB;
     wire [31:0] DecodeSecondImmediateU;
 
-    ImmediateGenerator ImmediateGeneratorSecond
-    (.Instruction(IFIDInstructionSecond[31:7]),
-    .ImmediateI(DecodeSecondImmediateI),
-    .ImmediateS(),
-    .ImmediateB(DecodeSecondImmediateB),
-    .ImmediateU(DecodeSecondImmediateU),
-    .ImmediateJ());
+    generate
+        if(PhysicalLanes==2)
+        begin: WithSecondImmediate
+            ImmediateGenerator ImmediateGeneratorSecond
+            (.Instruction(IFIDInstructionSecond[31:7]),.ImmediateI(DecodeSecondImmediateI),
+            .ImmediateS(),.ImmediateB(DecodeSecondImmediateB),
+            .ImmediateU(DecodeSecondImmediateU),.ImmediateJ());
+        end
+        else
+        begin: WithoutSecondImmediate
+            assign DecodeSecondImmediateI=32'b0;
+            assign DecodeSecondImmediateB=32'b0;
+            assign DecodeSecondImmediateU=32'b0;
+        end
+    endgenerate
 
     wire DecodeSecondRegisterWriteEnable;
     wire DecodeSecondMemoryReadRequest,DecodeSecondMemoryWriteRequest;
@@ -317,32 +342,56 @@ module ROSCoreRV32IDualIssue #(
     wire [1:0] DecodeSecondALUOperandASelect,DecodeSecondALUOperandBSelect;
     wire [3:0] DecodeSecondNextPCOperation,DecodeSecondALUOperation;
 
-    ControlUnit ControlUnitSecond
-    (.Instruction(IFIDInstructionSecond),
-    .RegisterWriteEnable(DecodeSecondRegisterWriteEnable),
-    .ALUDecodeMode(DecodeSecondALUMode),
-    .ALUOperandASelect(DecodeSecondALUOperandASelect),
-    .ALUOperandBSelect(DecodeSecondALUOperandBSelect),
-    .WriteBackSourceSelect(),
-    .MemoryReadRequest(DecodeSecondMemoryReadRequest),
-    .MemoryWriteRequest(DecodeSecondMemoryWriteRequest),
-    .MemoryAccessSize(),
-    .LoadUnsigned(),
-    .NextPCOperation(DecodeSecondNextPCOperation),
-    .InstructionValid(DecodeSecondInstructionValid),
-    .EnvironmentCall(DecodeSecondEnvironmentCall),
-    .Breakpoint(DecodeSecondBreakpoint));
+    generate
+        if(PhysicalLanes==2)
+        begin: WithSecondDecode
+            ControlUnit #(.EnableM(EnableM)) ControlUnitSecond
+            (.Instruction(IFIDInstructionSecond),
+            .RegisterWriteEnable(DecodeSecondRegisterWriteEnable),
+            .ALUDecodeMode(DecodeSecondALUMode),
+            .ALUOperandASelect(DecodeSecondALUOperandASelect),
+            .ALUOperandBSelect(DecodeSecondALUOperandBSelect),
+            .WriteBackSourceSelect(),
+            .MemoryReadRequest(DecodeSecondMemoryReadRequest),
+            .MemoryWriteRequest(DecodeSecondMemoryWriteRequest),
+            .MemoryAccessSize(),
+            .LoadUnsigned(),
+            .NextPCOperation(DecodeSecondNextPCOperation),
+            .InstructionValid(DecodeSecondInstructionValid),
+            .EnvironmentCall(DecodeSecondEnvironmentCall),
+            .Breakpoint(DecodeSecondBreakpoint));
 
-    ALUDecoder ALUDecoderSecond
-    (.DecodeMode(DecodeSecondALUMode),.Funct3(DecodeSecondFunct3),
-    .Funct7(DecodeSecondFunct7),.ALUOperation(DecodeSecondALUOperation));
+            ALUDecoder ALUDecoderSecond
+            (.DecodeMode(DecodeSecondALUMode),.Funct3(DecodeSecondFunct3),
+            .Funct7(DecodeSecondFunct7),.ALUOperation(DecodeSecondALUOperation));
+        end
+        else
+        begin: WithoutSecondDecode
+            assign DecodeSecondRegisterWriteEnable=1'b0;
+            assign DecodeSecondMemoryReadRequest=1'b0;
+            assign DecodeSecondMemoryWriteRequest=1'b0;
+            assign DecodeSecondInstructionValid=1'b0;
+            assign DecodeSecondEnvironmentCall=1'b0;
+            assign DecodeSecondBreakpoint=1'b0;
+            assign DecodeSecondALUMode=3'b0;
+            assign DecodeSecondALUOperandASelect=2'b0;
+            assign DecodeSecondALUOperandBSelect=2'b0;
+            assign DecodeSecondNextPCOperation=4'b0;
+            assign DecodeSecondALUOperation=4'b0;
+        end
+    endgenerate
+
+    wire DecodeSecondIsMulDiv=EnableM && DecodeSecondInstructionValid &&
+         (IFIDInstructionSecond[6:0]==7'b0110011) &&
+         (DecodeSecondFunct7==7'b0000001);
 
     wire [31:0] DecodeSecondSourceData1,DecodeSecondSourceData2;
     wire RegisterFileWriteEnable;
     wire RegisterFileWriteEnableSecond;
     wire [31:0] RegisterWriteData;
 
-    DualIssueRegisterFile #(.Width(32),.NREGS(32)) RegisterFile
+    DualIssueRegisterFile #(.Width(32),.NREGS(32),
+    .SecondLane(PhysicalLanes==2)) RegisterFile
     (.clk(clk),.WriteEnable(RegisterFileWriteEnable),
     .WriteEnableSecond(RegisterFileWriteEnableSecond),
     .SourceRegister1(DecodeSourceRegister1),
@@ -470,7 +519,8 @@ module ROSCoreRV32IDualIssue #(
           !IFIDInstructionSecond[8] && DecodeRegisterWriteEnable &&
           !DecodeMemoryReadRequest && !DecodeMemoryWriteRequest &&
           !PairSecondControlDependency;
-    wire PairIssue=EnableSecondIssue && IFIDSecondAvailable &&
+    wire PairIssue=(PhysicalLanes==2) && EnableSecondIssue && IFIDSecondAvailable &&
+          !DecodeIsMulDiv && !DecodeSecondIsMulDiv &&
           !IFIDInstructionErrorSecond &&
           !DecodeExceptionValid && (DecodeNextPCOperation==4'b0) &&
           DecodeSecondInstructionValid &&
@@ -552,19 +602,35 @@ module ROSCoreRV32IDualIssue #(
 
     wire [31:0] ExecuteSecondALUResult;
 
-    ALU #(.Width(32)) ALUSecond
-    (.OperandA(ExecuteSecondALUOperandA),
-    .OperandB(ExecuteSecondALUOperandB),
-    .Operation(IDEXSecondALUOperation),
-    .Result(ExecuteSecondALUResult));
+    generate
+        if(PhysicalLanes==2)
+        begin: WithSecondLane
+            ALU #(.Width(32)) ALUSecond
+            (.OperandA(ExecuteSecondALUOperandA),
+            .OperandB(ExecuteSecondALUOperandB),
+            .Operation(IDEXSecondALUOperation),.Result(ExecuteSecondALUResult));
+        end
+        else
+        begin: WithoutSecondLane
+            assign ExecuteSecondALUResult=32'b0;
+        end
+    endgenerate
     wire ExecuteSecondBranchTaken;
 
-    NextPCController SecondBranchComparator
-    (.NextPCOperation(IDEXSecondNextPCOperation),
-    .SourceData1(ExecuteSecondControlData1),
-    .SourceData2(ExecuteSecondControlData2),
-    .TakeControlTransfer(ExecuteSecondBranchTaken),
-    .TargetBaseIsRegister(),.TargetImmediateSelect());
+    generate
+        if(PhysicalLanes==2)
+        begin: WithSecondBranch
+            NextPCController SecondBranchComparator
+            (.NextPCOperation(IDEXSecondNextPCOperation),
+            .SourceData1(ExecuteSecondControlData1),.SourceData2(ExecuteSecondControlData2),
+            .TakeControlTransfer(ExecuteSecondBranchTaken),
+            .TargetBaseIsRegister(),.TargetImmediateSelect());
+        end
+        else
+        begin: WithoutSecondBranch
+            assign ExecuteSecondBranchTaken=1'b0;
+        end
+    endgenerate
 
     wire [31:0] ExecuteSecondBranchTarget=
                 IDEXSecondPC+IDEXSecondImmediateB;
@@ -599,6 +665,30 @@ module ROSCoreRV32IDualIssue #(
     ALU #(.Width(32)) ALU
     (.OperandA(ExecuteALUOperandA),.OperandB(ExecuteALUOperandB),
     .Operation(IDEXALUOperation),.Result(ExecuteALUResult));
+
+    // EX captures qualified older bypass operands exactly once. The MDU
+    // registers those operands before multiplication/division; its live
+    // arithmetic never feeds a control-transfer comparator or target adder.
+    wire MulDivRequest,MulDivBusy,MulDivDone,ExecuteWait;
+    wire [31:0] MulDivResult;
+    wire [31:0] ExecuteResult=IDEXIsMulDiv ? MulDivResult : ExecuteALUResult;
+
+    generate
+        if(EnableM)
+        begin: WithM
+            MulDivUnit MulDivUnit
+            (.clk(clk),.reset(reset),.Request(MulDivRequest),
+            .Operation(IDEXInstruction[14:12]),
+            .OperandA(ExecuteSourceData1),.OperandB(ExecuteSourceData2),
+            .Busy(MulDivBusy),.Done(MulDivDone),.Result(MulDivResult));
+        end
+        else
+        begin: WithoutM
+            assign MulDivBusy=1'b0;
+            assign MulDivDone=1'b0;
+            assign MulDivResult=32'b0;
+        end
+    endgenerate
 
     wire ExecuteTakeControlTransfer,ExecuteTargetBaseIsRegister;
     wire [1:0] ExecuteTargetImmediateSelect;
@@ -745,6 +835,25 @@ module ROSCoreRV32IDualIssue #(
     wire RetireTrapRequest=EXMEMComplete && MemoryExceptionValid &&
                            !TrapValid;
 
+    // An M instruction has no EX-generated address/target exception. Use
+    // only its captured decode exception here, not the live ALU/PC adders.
+    assign MulDivRequest=IDEXValid && IDEXIsMulDiv &&
+           !IDEXExceptionValid && !MulDivStarted && !MulDivBusy &&
+           !MemoryWait && !RetireTrapRequest && !TrapValid && !reset;
+    assign ExecuteWait=IDEXValid && IDEXIsMulDiv &&
+           !IDEXExceptionValid && !MulDivDone;
+
+    always@(posedge clk or posedge reset)
+    begin
+        if(reset)
+            MulDivStarted<=1'b0;
+        else if(RetireTrapRequest || TrapValid || !IDEXValid ||
+                !IDEXIsMulDiv || (!MemoryWait && !ExecuteWait))
+            MulDivStarted<=1'b0;
+        else if(MulDivRequest)
+            MulDivStarted<=1'b1;
+    end
+
     PipelineExceptionController ExceptionController
     (.clk(clk),.reset(reset),.Capture(RetireTrapRequest),
     .CaptureCause(MemoryExceptionCause),.CapturePC(EXMEMPC),
@@ -756,8 +865,8 @@ module ROSCoreRV32IDualIssue #(
     assign CommitInstruction=EXMEMInstruction;
     assign CommitValidSecond=EXMEMComplete && EXMEMSecondValid &&
                              !MemoryExceptionValid && !TrapValid;
-    assign CommitPCSecond=EXMEMSecondPC;
-    assign CommitInstructionSecond=EXMEMSecondInstruction;
+    assign CommitPCSecond=(PhysicalLanes==2) ? EXMEMSecondPC : 32'b0;
+    assign CommitInstructionSecond=(PhysicalLanes==2) ? EXMEMSecondInstruction : 32'b0;
 
     // A taken transfer or an exception discovered in EX invalidates both
     // younger stages. Control operands from a preceding ALU producer are
@@ -767,7 +876,7 @@ module ROSCoreRV32IDualIssue #(
     wire ControlRedirect=IDEXValid && !ExecuteExceptionValid &&
                          ((ExecuteTakeControlTransfer ^
                            IDEXEarlyControlTransfer) ||
-                          SecondControlRedirect) && !MemoryWait &&
+                          SecondControlRedirect) && !MemoryWait && !ExecuteWait &&
                          !RetireTrapRequest && !TrapValid;
     wire [31:0] ExecuteRedirectTarget=SecondControlRedirect ?
                 ExecuteSecondBranchTarget :
@@ -780,7 +889,7 @@ module ROSCoreRV32IDualIssue #(
     // the response cycle, when the existing MEM-to-EX bypass is valid.
     // The switch permits a controlled timing comparison with the 00B bubble.
     wire LoadUseBubble=!EarlyLoadForward && LoadUseHazard &&
-                       !MemoryWait && !ExecuteFlush &&
+                       !MemoryWait && !ExecuteWait && !ExecuteFlush &&
                        !RetireTrapRequest && !TrapValid;
     wire DecodeControlUsesSource1=DecodeIsBranch || DecodeIsIndirectJump;
     wire DecodeControlUsesSource2=DecodeIsBranch;
@@ -798,7 +907,7 @@ module ROSCoreRV32IDualIssue #(
              (DecodeSourceRegister1==IDEXSecondDestinationRegister)) ||
             (DecodeControlUsesSource2 &&
              (DecodeSourceRegister2==IDEXSecondDestinationRegister))))) &&
-         !MemoryWait && !ExecuteFlush &&
+         !MemoryWait && !ExecuteWait && !ExecuteFlush &&
          !RetireTrapRequest && !TrapValid;
     wire DecodeIssueBubble=LoadUseBubble || ControlDependencyBubble;
     wire EarlyControlRedirect=EarlyBranchResolution && IFIDValid &&
@@ -806,21 +915,21 @@ module ROSCoreRV32IDualIssue #(
          DecodeInstructionValid && !DecodeExceptionValid &&
          (DecodeIsDirectJump || !DecodeBranchUsesPendingRegister) &&
          DecodeBranchTaken && (DecodeEarlyTarget[1:0]==2'b00) &&
-         !MemoryWait && !ExecuteFlush && !DecodeIssueBubble &&
+         !MemoryWait && !ExecuteWait && !ExecuteFlush && !DecodeIssueBubble &&
          !RetireTrapRequest && !TrapValid;
     /* verilator lint_off UNUSEDSIGNAL */
     wire PairSerialized=IFIDSecondAvailable && !PairIssue &&
                     !DecodeExceptionValid &&
-                    !MemoryWait && !DecodeIssueBubble && !ExecuteFlush &&
+                    !MemoryWait && !ExecuteWait && !DecodeIssueBubble && !ExecuteFlush &&
                     !RetireTrapRequest && !TrapValid;
     /* verilator lint_on UNUSEDSIGNAL */
-    wire [1:0] IssueCount=PairIssue ? 2'd2 :
+    wire [1:0] IssueCount=ExecuteWait ? 2'd0 : PairIssue ? 2'd2 :
                           IFIDValid ? 2'd1 : 2'd0;
     wire [2:0] QueueRemaining=FetchQueueCount-{1'b0,IssueCount};
 
     // Keep this name stable because the demonstration waveform exports it.
     /* verilator lint_off UNUSEDSIGNAL */
-    wire ProcessorStall=MemoryWait || DecodeIssueBubble || ExecuteFlush ||
+    wire ProcessorStall=MemoryWait || ExecuteWait || DecodeIssueBubble || ExecuteFlush ||
                         RetireTrapRequest || TrapValid;
     /* verilator lint_on UNUSEDSIGNAL */
 
@@ -833,7 +942,8 @@ module ROSCoreRV32IDualIssue #(
                               !RetireTrapRequest &&
                               ((FetchDuringMemoryWait &&
                                 (FetchQueueCount<=3'd2)) ||
-                               (!MemoryWait && (QueueRemaining<=3'd2)));
+                               (!MemoryWait && !ExecuteWait &&
+                                (QueueRemaining<=3'd2)));
 
     // ---------------------------------------------------------------------
     // Pipeline register control
@@ -876,6 +986,7 @@ module ROSCoreRV32IDualIssue #(
             IDEXExceptionCause<=32'b0;
             IDEXExceptionValue<=32'b0;
             IDEXEarlyControlTransfer<=1'b0;
+            IDEXIsMulDiv<=1'b0;
 
             IDEXSecondValid<=1'b0;
             IDEXSecondPC<=32'b0;
@@ -929,10 +1040,16 @@ module ROSCoreRV32IDualIssue #(
             EXMEMValid<=1'b0;
             EXMEMSecondValid<=1'b0;
         end
-        else if(MemoryWait)
+        else if(MemoryWait || ExecuteWait)
         begin
-            // The bus owns MEM/WB until DataReady. ID/EX and all younger
-            // decoded state remain stable; only independent IF fill runs.
+            // A memory wait holds MEM/WB. An execution wait instead lets
+            // its older pair retire once, then invalidates that pair so it
+            // cannot repeat a commit or a bus request while M stays in EX.
+            if(!MemoryWait)
+            begin
+                EXMEMValid<=1'b0;
+                EXMEMSecondValid<=1'b0;
+            end
             if(RedirectLookupPending)
                 RedirectLookupPending<=1'b0;
             if((FetchDuringMemoryWait && FetchResponseValid) ||
@@ -955,7 +1072,7 @@ module ROSCoreRV32IDualIssue #(
             EXMEMValid<=IDEXValid;
             EXMEMPC<=IDEXPC;
             EXMEMInstruction<=IDEXInstruction;
-            EXMEMALUResult<=ExecuteALUResult;
+            EXMEMALUResult<=ExecuteResult;
             EXMEMStoreData<=ExecuteSourceData2;
             EXMEMDestinationRegister<=IDEXDestinationRegister;
             EXMEMRegisterWriteEnable<=IDEXRegisterWriteEnable;
@@ -1022,6 +1139,7 @@ module ROSCoreRV32IDualIssue #(
                 IDEXExceptionCause<=DecodeExceptionCause;
                 IDEXExceptionValue<=DecodeExceptionValue;
                 IDEXEarlyControlTransfer<=EarlyControlRedirect;
+                IDEXIsMulDiv<=DecodeIsMulDiv;
 
                 IDEXSecondValid<=PairIssue;
                 IDEXSecondPC<=IFIDPC+32'd4;
@@ -1072,6 +1190,92 @@ module ROSCoreRV32IDualIssue #(
             end
         end
     end
+
+
+    // ---------------------------------------------------------------------
+    // Experimental event contract v1. Valid entries held by any wait are
+    // not issued repeatedly. Retirement is already qualified by exceptions.
+    // ---------------------------------------------------------------------
+    wire ProfileIssue0=IFIDValid && !reset && !MemoryWait && !ExecuteWait &&
+         !DecodeIssueBubble && !ExecuteFlush && !RetireTrapRequest && !TrapValid;
+    wire ProfileIssue1=ProfileIssue0 && PairIssue;
+    wire ProfileControlPending=IFIDValid && DecodeInstructionValid &&
+         !DecodeExceptionValid &&
+         ((IDEXValid && IDEXRegisterWriteEnable && IDEXDestinationRegister!=0 &&
+           ((DecodeControlUsesSource1 && DecodeSourceRegister1==IDEXDestinationRegister) ||
+            (DecodeControlUsesSource2 && DecodeSourceRegister2==IDEXDestinationRegister))) ||
+          (IDEXSecondValid && IDEXSecondRegisterWriteEnable && IDEXSecondDestinationRegister!=0 &&
+           ((DecodeControlUsesSource1 && DecodeSourceRegister1==IDEXSecondDestinationRegister) ||
+            (DecodeControlUsesSource2 && DecodeSourceRegister2==IDEXSecondDestinationRegister))));
+    wire ProfileDependency=ProfileControlPending || (!EarlyLoadForward && LoadUseHazard);
+    wire ProfileFrontend=!IFIDValid || ControlRedirect || RedirectLookupPending;
+    wire ProfilePairOpportunity=(PhysicalLanes==2) && ProfileIssue0 && EnableSecondIssue &&
+         IFIDSecondAvailable && !DecodeExceptionValid && !PairIssue;
+    wire ProfileSecondClass=PairSecondALU ||
+         (BranchInSecondLane && DecodeSecondIsBranch && !IFIDInstructionSecond[8] &&
+          DecodeRegisterWriteEnable && !DecodeMemoryReadRequest && !DecodeMemoryWriteRequest);
+    wire ProfilePairClass=!DecodeSecondInstructionValid || IFIDInstructionErrorSecond ||
+         DecodeNextPCOperation!=0 || !ProfileSecondClass ||
+         DecodeSecondMemoryReadRequest || DecodeSecondMemoryWriteRequest ||
+         DecodeSecondEnvironmentCall || DecodeSecondBreakpoint;
+    wire ProfilePairM=DecodeIsMulDiv || DecodeSecondIsMulDiv;
+    wire ProfilePairOperand=PairSecondLoadUse || PairSecondControlDependency;
+    wire ProfileRetiredM=EnableM && CommitValid &&
+         EXMEMInstruction[6:0]==7'b0110011 && EXMEMInstruction[31:25]==7'b0000001;
+
+    assign ProfileEvents[`ROS_PROFILE_CYCLES]=1'b1;
+    assign ProfileEvents[`ROS_PROFILE_RETIRED0]=CommitValid;
+    assign ProfileEvents[`ROS_PROFILE_RETIRED1]=CommitValidSecond;
+    assign ProfileEvents[`ROS_PROFILE_DUAL_RETIRE]=CommitValid && CommitValidSecond;
+    assign ProfileEvents[`ROS_PROFILE_SINGLE_RETIRE]=CommitValid^CommitValidSecond;
+    assign ProfileEvents[`ROS_PROFILE_ZERO_RETIRE]=!CommitValid && !CommitValidSecond;
+    assign ProfileEvents[`ROS_PROFILE_ISSUED0]=ProfileIssue0;
+    assign ProfileEvents[`ROS_PROFILE_ISSUED1]=ProfileIssue1;
+    assign ProfileEvents[`ROS_PROFILE_DUAL_ISSUE]=ProfileIssue1;
+    assign ProfileEvents[`ROS_PROFILE_RETIRED_MUL]=ProfileRetiredM && !EXMEMInstruction[14];
+    assign ProfileEvents[`ROS_PROFILE_RETIRED_DIV]=ProfileRetiredM && EXMEMInstruction[14];
+    assign ProfileEvents[`ROS_PROFILE_M_BUSY]=MulDivBusy;
+    assign ProfileEvents[`ROS_PROFILE_BLOCK_MEMORY]=!ProfileIssue0 && MemoryWait;
+    assign ProfileEvents[`ROS_PROFILE_BLOCK_M]=!ProfileIssue0 && !MemoryWait && ExecuteWait;
+    assign ProfileEvents[`ROS_PROFILE_BLOCK_DEP]=!ProfileIssue0 && !MemoryWait &&
+         !ExecuteWait && ProfileDependency;
+    assign ProfileEvents[`ROS_PROFILE_BLOCK_FETCH]=!ProfileIssue0 && !MemoryWait &&
+         !ExecuteWait && !ProfileDependency && ProfileFrontend;
+    assign ProfileEvents[`ROS_PROFILE_BLOCK_OTHER]=!ProfileIssue0 && !MemoryWait &&
+         !ExecuteWait && !ProfileDependency && !ProfileFrontend;
+
+    // Pair priority is M -> class -> RAW -> WAW -> operand -> other.
+    // Raw masks retain coincidences that this exclusive summary suppresses.
+    assign ProfileEvents[`ROS_PROFILE_PAIR_M]=ProfilePairOpportunity && ProfilePairM;
+    assign ProfileEvents[`ROS_PROFILE_PAIR_CLASS]=ProfilePairOpportunity &&
+         !ProfilePairM && ProfilePairClass;
+    assign ProfileEvents[`ROS_PROFILE_PAIR_RAW]=ProfilePairOpportunity &&
+         !ProfilePairM && !ProfilePairClass && PairReadAfterWrite;
+    assign ProfileEvents[`ROS_PROFILE_PAIR_WAW]=ProfilePairOpportunity &&
+         !ProfilePairM && !ProfilePairClass && !PairReadAfterWrite && PairWriteAfterWrite;
+    assign ProfileEvents[`ROS_PROFILE_PAIR_OPERAND]=ProfilePairOpportunity &&
+         !ProfilePairM && !ProfilePairClass && !PairReadAfterWrite &&
+         !PairWriteAfterWrite && ProfilePairOperand;
+    assign ProfileEvents[`ROS_PROFILE_PAIR_OTHER]=ProfilePairOpportunity &&
+         !ProfilePairM && !ProfilePairClass && !PairReadAfterWrite &&
+         !PairWriteAfterWrite && !ProfilePairOperand;
+    assign ProfileEvents[`ROS_PROFILE_RAW_MEMORY]=MemoryWait;
+    assign ProfileEvents[`ROS_PROFILE_RAW_M]=ExecuteWait;
+    assign ProfileEvents[`ROS_PROFILE_RAW_DEP]=ProfileDependency;
+    assign ProfileEvents[`ROS_PROFILE_RAW_FETCH]=ProfileFrontend;
+
+    assign ProfileRawMask[3:0]={ProfileFrontend,ProfileDependency,ExecuteWait,MemoryWait};
+    assign ProfileRawMask[4]=RetireTrapRequest || TrapValid || (ExecuteFlush && !ControlRedirect);
+    assign ProfileRawMask[7:5]=3'b0;
+    assign ProfileRawMask[8]=ProfilePairOpportunity && ProfilePairClass;
+    assign ProfileRawMask[9]=ProfilePairOpportunity && PairReadAfterWrite;
+    assign ProfileRawMask[10]=ProfilePairOpportunity && PairWriteAfterWrite;
+    assign ProfileRawMask[11]=ProfilePairOpportunity && ProfilePairOperand;
+    assign ProfileRawMask[12]=ProfilePairOpportunity && ProfilePairM;
+    assign ProfileRawMask[15:13]=3'b0;
+    wire [15:0] ProfileMaskLessOne=ProfileRawMask-16'd1;
+    assign ProfileEvents[`ROS_PROFILE_RAW_OVERLAP]=(|ProfileRawMask) &&
+         (|(ProfileRawMask&ProfileMaskLessOne));
 
     wire _unusedLSUStatus=&{1'b0,MemoryAddressMisaligned,DataAccessFault};
 
