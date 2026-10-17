@@ -5,7 +5,7 @@
 
 // Four combinational reads and two ordered writes. Slot 1 is younger and
 // therefore wins a coincident write; normal pairing rejects that case.
-module DualIssueRegisterFile #(parameter Width=32, NREGS=32)
+module DualIssueRegisterFile #(parameter Width=32, NREGS=32, SecondLane=1)
 (clk,WriteEnable,WriteEnableSecond,SourceRegister1,SourceRegister2,
  SourceRegister3,SourceRegister4,DestinationRegister,
  DestinationRegisterSecond,WriteData,WriteDataSecond,SourceData1,
@@ -35,7 +35,7 @@ module DualIssueRegisterFile #(parameter Width=32, NREGS=32)
     begin
         if(WriteEnable && (DestinationRegister!=0))
             Registers[DestinationRegister]<=WriteData;
-        if(WriteEnableSecond && (DestinationRegisterSecond!=0))
+        if(SecondLane && WriteEnableSecond && (DestinationRegisterSecond!=0))
             Registers[DestinationRegisterSecond]<=WriteDataSecond;
     end
 
@@ -43,36 +43,39 @@ module DualIssueRegisterFile #(parameter Width=32, NREGS=32)
     begin
         SourceData1=Registers[SourceRegister1];
         SourceData2=Registers[SourceRegister2];
-        SourceData3=Registers[SourceRegister3];
-        SourceData4=Registers[SourceRegister4];
+        SourceData3={Width{1'b0}};
+        SourceData4={Width{1'b0}};
 
         if(SourceRegister1==0) SourceData1=0;
-        else if(WriteEnableSecond &&
+        else if(SecondLane && WriteEnableSecond &&
                 DestinationRegisterSecond==SourceRegister1)
             SourceData1=WriteDataSecond;
         else if(WriteEnable && DestinationRegister==SourceRegister1)
             SourceData1=WriteData;
 
         if(SourceRegister2==0) SourceData2=0;
-        else if(WriteEnableSecond &&
+        else if(SecondLane && WriteEnableSecond &&
                 DestinationRegisterSecond==SourceRegister2)
             SourceData2=WriteDataSecond;
         else if(WriteEnable && DestinationRegister==SourceRegister2)
             SourceData2=WriteData;
 
-        if(SourceRegister3==0) SourceData3=0;
-        else if(WriteEnableSecond &&
-                DestinationRegisterSecond==SourceRegister3)
-            SourceData3=WriteDataSecond;
-        else if(WriteEnable && DestinationRegister==SourceRegister3)
-            SourceData3=WriteData;
+        if(SecondLane)
+        begin
+            SourceData3=Registers[SourceRegister3];
+            SourceData4=Registers[SourceRegister4];
+            if(SourceRegister3==0) SourceData3=0;
+            else if(WriteEnableSecond && DestinationRegisterSecond==SourceRegister3)
+                SourceData3=WriteDataSecond;
+            else if(WriteEnable && DestinationRegister==SourceRegister3)
+                SourceData3=WriteData;
 
-        if(SourceRegister4==0) SourceData4=0;
-        else if(WriteEnableSecond &&
-                DestinationRegisterSecond==SourceRegister4)
-            SourceData4=WriteDataSecond;
-        else if(WriteEnable && DestinationRegister==SourceRegister4)
-            SourceData4=WriteData;
+            if(SourceRegister4==0) SourceData4=0;
+            else if(WriteEnableSecond && DestinationRegisterSecond==SourceRegister4)
+                SourceData4=WriteDataSecond;
+            else if(WriteEnable && DestinationRegister==SourceRegister4)
+                SourceData4=WriteData;
+        end
     end
 
 endmodule

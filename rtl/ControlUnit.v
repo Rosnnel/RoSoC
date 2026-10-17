@@ -1,6 +1,7 @@
 `timescale 1ns / 1ps
 
-module ControlUnit(Instruction, RegisterWriteEnable, ALUDecodeMode,
+module ControlUnit #(parameter EnableM=0)
+(Instruction, RegisterWriteEnable, ALUDecodeMode,
 ALUOperandASelect, ALUOperandBSelect, WriteBackSourceSelect, MemoryReadRequest,
 MemoryWriteRequest, MemoryAccessSize, LoadUnsigned, NextPCOperation,
 InstructionValid, EnvironmentCall, Breakpoint);
@@ -53,6 +54,12 @@ InstructionValid, EnvironmentCall, Breakpoint);
                             InstructionValid = 1'b1;
                             RegisterWriteEnable = 1'b1;
                         end
+                    end
+                    7'b0000001: // M: result comes from the shared MDU.
+                    begin
+                        InstructionValid = EnableM != 0;
+                        RegisterWriteEnable = EnableM != 0;
+                        ALUDecodeMode = 3'b100;
                     end
                     default:
                     begin
