@@ -21,7 +21,14 @@ PeripheralAddress);
         PeripheralValid = 1'b1;
         PeripheralSelect = `ROSOC_V6_SYSTEM_SEL;
 
-        case(PeripheralAddress)
+        // Experimental profile bank: snapshots RO, command word RW.
+        // The original SystemCompleter/SystemModule retain APB timing.
+        if(PeripheralAddress>=16'h40C0 && PeripheralAddress<=16'h40FF)
+        begin
+            PeripheralSelect = `ROSOC_V6_SYSTEM_SEL;
+            PeripheralValid = !Write || PeripheralAddress==16'h40C0;
+        end
+        else case(PeripheralAddress)
             16'h4000,16'h4001,16'h4002,16'h4003,16'h4004,
             16'h4005,16'h4006,16'h4007,16'h4008,16'h4009:
             begin
