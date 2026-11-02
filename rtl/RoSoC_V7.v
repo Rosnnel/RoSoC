@@ -28,7 +28,8 @@ module RoSoC_V7 #(
  DOUT,CS_n,SCLK,DIN,
  PWMOut,SPIMISO,SPIMOSI,SPICS,SPISCLK,TrapValid,TrapCause,TrapPC,TrapValue,
  CommitValid,CommitPC,CommitInstruction,CommitValidSecond,
- CommitPCSecond,CommitInstructionSecond);
+ CommitPCSecond,CommitInstructionSecond,
+ I2CSCLInput,I2CSDAInput,I2CSCLDriveLow,I2CSDADriveLow);
 
     input clk,reset;
 
@@ -55,6 +56,10 @@ module RoSoC_V7 #(
     output [31:0] CommitPC,CommitInstruction;
     output CommitValidSecond;
     output [31:0] CommitPCSecond,CommitInstructionSecond;
+
+    // Extension I2C master. El triestado se implementa solo en el envoltorio.
+    input I2CSCLInput,I2CSDAInput;
+    output I2CSCLDriveLow,I2CSDADriveLow;
 
     wire InstructionRequest,InstructionReady,InstructionError;
     wire InstructionErrorSecond;
@@ -161,13 +166,13 @@ module RoSoC_V7 #(
     .Address(RAMAddress),.WriteData(RAMWriteData),.ByteEnable(RAMByteEnable),
     .ReadData(RAMReadData),.Ready(RAMReady),.Error(RAMError));
 
-    wire [8:0] PSEL;
+    wire [9:0] PSEL;
     wire PENABLE,PWRITE,PREADY,PSLVERR;
     wire [15:0] PADDR;
     wire [31:0] PWDATA,PRDATA;
     wire [3:0] PSTRB;
 
-    APBRequester #(.DataWidth(32),.AddrWidth(16),.Slaves(9)) APBRequester
+    APBRequester #(.DataWidth(32),.AddrWidth(16),.Slaves(`ROSOC_V7_SLAVES)) APBRequester
     (.PCLK(clk),.reset(reset),.Start(APBStart),.RD(APBRd),.WR(APBWr),
     .Addr(APBAddress),.Sel(APBSel),.SendData(APBWriteData),.Strb(APBStrb),
     .PREADY(PREADY),.PSLVERR(PSLVERR),.PRDATA(PRDATA),.PSELx(PSEL),
@@ -184,6 +189,10 @@ module RoSoC_V7 #(
     wire ADCCICBusy,ADCCICRdWr,ADCCICRespReady,ADCCICPREADY;
     wire SPIBusy,SPIRdWr,SPIRespReady,SPIPREADY;
     wire MACBusy,MACRdWr,MACRespReady,MACPREADY;
+    wire I2CBusy,I2CRdWr,I2CRespReady,I2CPREADY;
+    wire [15:0] I2CAddress;
+    wire [31:0] I2CReceivedData,I2CResponseData,I2CPRDATA;
+    wire [3:0] I2CWriteStrobes;
 
     wire [15:0] SystemAddress,GPIOAddress,TimerAddress,UART0Address;
     wire [15:0] UART1Address,PWMAddress,ADCCICAddress,SPIAddress,MACAddress;
@@ -213,6 +222,7 @@ module RoSoC_V7 #(
     .ResponseData(SystemResponseData),.Busy(SystemBusy),.RdWr(SystemRdWr));
 
     SystemModule #(.PhysicalLanes(PhysicalLanes),
+    .SystemVersion(32'h0007_0001),.SystemFeatures(32'h0000_0FFF),
     .IDADDR(16'h4000),.VERSIONADDR(16'h4001),
     .FEATURESADDR(16'h4002),.CYCLELOWADDR(16'h4003),
     .CYCLEHIGHADDR(16'h4004),.INSTRETLOWADDR(16'h4005),
@@ -370,21 +380,37 @@ module RoSoC_V7 #(
     .ReceivedData(MACReceivedData),.WriteStrobes(MACWriteStrobes),
     .ResponseData(MACResponseData),.Busy(MACBusy),.RdWr(MACRdWr));
 
+    APBCompleter I2CCompleter
+    (.PCLK(clk),.reset(reset),.PSEL(PSEL[9]),.PWRITE(PWRITE),
+    .PENABLE(PENABLE),.RespReady(I2CRespReady),.PSTRB(PSTRB),
+    .PWDATA(PWDATA),.PADDR(PADDR),.PRDATA(I2CPRDATA),.PREADY(I2CPREADY),
+    .Address(I2CAddress),.ReceivedData(I2CReceivedData),
+    .WriteStrobes(I2CWriteStrobes),.ResponseData(I2CResponseData),
+    .Busy(I2CBusy),.RdWr(I2CRdWr));
+
+    I2CModule #(.SysClk(SysClk)) I2C0
+    (.clk(clk),.reset(reset),.RespReady(I2CRespReady),.Address(I2CAddress),
+    .ReceivedData(I2CReceivedData),.WriteStrobes(I2CWriteStrobes),
+    .ResponseData(I2CResponseData),.Busy(I2CBusy),.RdWr(I2CRdWr),
+    .SCLInput(I2CSCLInput),.SDAInput(I2CSDAInput),
+    .SCLDriveLow(I2CSCLDriveLow),.SDADriveLow(I2CSDADriveLow));
+
     reg PREADYMux;
     reg [31:0] PRDATAMux;
 
     always@(*)
     begin
         case(PSEL)
-            9'b000000001: begin PREADYMux=SystemPREADY; PRDATAMux=SystemPRDATA; end
-            9'b000000010: begin PREADYMux=GPIOPREADY; PRDATAMux=GPIOPRDATA; end
-            9'b000000100: begin PREADYMux=TimerPREADY; PRDATAMux=TimerPRDATA; end
-            9'b000001000: begin PREADYMux=UART0PREADY; PRDATAMux=UART0PRDATA; end
-            9'b000010000: begin PREADYMux=UART1PREADY; PRDATAMux=UART1PRDATA; end
-            9'b000100000: begin PREADYMux=PWMPREADY; PRDATAMux=PWMPRDATA; end
-            9'b001000000: begin PREADYMux=ADCCICPREADY; PRDATAMux=ADCCICPRDATA; end
-            9'b010000000: begin PREADYMux=SPIPREADY; PRDATAMux=SPIPRDATA; end
-            9'b100000000: begin PREADYMux=MACPREADY; PRDATAMux=MACPRDATA; end
+            10'b0000000001: begin PREADYMux=SystemPREADY; PRDATAMux=SystemPRDATA; end
+            10'b0000000010: begin PREADYMux=GPIOPREADY; PRDATAMux=GPIOPRDATA; end
+            10'b0000000100: begin PREADYMux=TimerPREADY; PRDATAMux=TimerPRDATA; end
+            10'b0000001000: begin PREADYMux=UART0PREADY; PRDATAMux=UART0PRDATA; end
+            10'b0000010000: begin PREADYMux=UART1PREADY; PRDATAMux=UART1PRDATA; end
+            10'b0000100000: begin PREADYMux=PWMPREADY; PRDATAMux=PWMPRDATA; end
+            10'b0001000000: begin PREADYMux=ADCCICPREADY; PRDATAMux=ADCCICPRDATA; end
+            10'b0010000000: begin PREADYMux=SPIPREADY; PRDATAMux=SPIPRDATA; end
+            10'b0100000000: begin PREADYMux=MACPREADY; PRDATAMux=MACPRDATA; end
+            10'b1000000000: begin PREADYMux=I2CPREADY; PRDATAMux=I2CPRDATA; end
             default: begin PREADYMux=1'b0; PRDATAMux=32'b0; end
         endcase
     end

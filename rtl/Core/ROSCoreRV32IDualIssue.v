@@ -1,6 +1,11 @@
 `timescale 1ns / 1ps
 `include "RoSCore_Profile.vh"
 
+// Diseno y desarrollo docente: Eng. Rosnnel Moncada.
+// Uso academico con atribucion: conservar este reconocimiento.
+// Si se modifica, identificar los cambios y su responsable.
+// Revision 2026-11-02: camino corto para alineacion de datos, sin nueva etapa.
+
 // Four-stage, in-order, two-issue RV32I core. Lane 0 accepts every RV32I
 // instruction. Lane 1 accepts an independent integer ALU instruction or a
 // safe conditional branch; the single data bus remains owned by lane 0.
@@ -728,9 +733,15 @@ module ROSCoreRV32IDualIssue #(
 
     wire ExecuteIsHalfword=(IDEXMemoryAccessSize==2'b01);
     wire ExecuteIsWord=(IDEXMemoryAccessSize==2'b10);
+    // En loads/stores la direccion es base + inmediato (operacion ADD).
+    // Su alineacion solo depende de los dos bits bajos de esa suma: no
+    // debe atravesar los comparadores ni el mux de resultados de toda la ALU.
+    // Se conservan el forwarding y las fronteras de pipeline existentes.
+    wire [1:0] ExecuteDataAddressLow;
+    assign ExecuteDataAddressLow=ExecuteALUOperandA[1:0]+ExecuteALUOperandB[1:0];
     wire ExecuteDataAddressMisaligned=
-                (ExecuteIsHalfword && ExecuteALUResult[0]) ||
-                (ExecuteIsWord && (ExecuteALUResult[1:0]!=2'b00));
+                (ExecuteIsHalfword && ExecuteDataAddressLow[0]) ||
+                (ExecuteIsWord && (ExecuteDataAddressLow!=2'b00));
 
     reg ExecuteExceptionValid;
     reg [31:0] ExecuteExceptionCause,ExecuteExceptionValue;
