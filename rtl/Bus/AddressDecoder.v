@@ -99,6 +99,16 @@ PeripheralAddress);
                 PeripheralValid = !Write;
             end
 
+            // I2C master: banco independiente, sin reservar GPIO.
+            16'h4090,16'h4092,16'h4094,16'h4095,16'h4096,16'h4097:
+                PeripheralSelect = `ROSOC_V7_I2C_SEL;
+
+            16'h4091,16'h4093:
+            begin
+                PeripheralSelect = `ROSOC_V7_I2C_SEL;
+                PeripheralValid = !Write;
+            end
+
             default:
             begin
                 PeripheralValid = 1'b0;

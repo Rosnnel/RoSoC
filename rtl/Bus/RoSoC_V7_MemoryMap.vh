@@ -77,6 +77,15 @@
  * 10210 MAC_RESULT_LOW  RW
  * 10214 MAC_RESULT_HIGH RW
  * 10218 MAC_OP_COUNT    RO
+ *
+ * 10240 I2C_CONTROL     RW   [0]=enable, [1]=Fast-mode
+ * 10244 I2C_STATUS      RO   busy/done, byte and bus diagnostics
+ * 10248 I2C_TXDATA      RW   low byte
+ * 1024C I2C_RXDATA      RO   low byte, no read side effect
+ * 10250 I2C_COMMAND     W/R0 command pulse, reads zero
+ * 10254 I2C_LOW_COUNT   RW   clocks, effective value after minimum clamp
+ * 10258 I2C_HIGH_COUNT  RW   clocks, effective value after minimum clamp
+ * 1025C I2C_TIMEOUT     RW   clocks per blocked wait, zero disables
  */
 `define ROSOC_V6_DATA_BASE         32'h0000_0000
 `define ROSOC_V6_DATA_SIZE         32'h0000_8000
@@ -101,7 +110,11 @@
 `define ROSOC_V6_SPI0_WORD_BASE    16'h4070
 `define ROSOC_V6_MAC_WORD_BASE     16'h4080
 
-`define ROSOC_V6_SLAVES            9
+`define ROSOC_V7_I2C_BASE          32'h0001_0240
+`define ROSOC_V7_I2C_WORD_BASE     16'h4090
+`define ROSOC_V7_I2C_SEL           4'd9
+`define ROSOC_V7_SLAVES            10
+`define ROSOC_V6_SLAVES            `ROSOC_V7_SLAVES
 `define ROSOC_V6_SYSTEM_SEL        4'd0
 `define ROSOC_V6_GPIO_SEL          4'd1
 `define ROSOC_V6_TIMER_SEL         4'd2
