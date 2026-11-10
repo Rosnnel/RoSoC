@@ -19,7 +19,9 @@ module ROSCoreRV32IDualIssue #(
     parameter EarlyBranchResolution=1,
     parameter BranchInSecondLane=1,
     parameter RedirectPairCache=1,
-    parameter RedirectCacheIndexBits=3
+    parameter RedirectCacheIndexBits=3,
+    parameter EnableZba=1,
+    parameter ZbaSecondLane=1
 )(
     clk,
     reset,
@@ -242,7 +244,7 @@ module ROSCoreRV32IDualIssue #(
     wire [1:0] DecodeMemoryAccessSize;
     wire [3:0] DecodeNextPCOperation;
 
-    ControlUnit #(.EnableM(EnableM)) ControlUnit
+    ControlUnit #(.EnableM(EnableM),.EnableZba(EnableZba)) ControlUnit
     (.Instruction(IFIDInstruction),
     .RegisterWriteEnable(DecodeRegisterWriteEnable),
     .ALUDecodeMode(DecodeALUMode),
@@ -350,7 +352,7 @@ module ROSCoreRV32IDualIssue #(
     generate
         if(PhysicalLanes==2)
         begin: WithSecondDecode
-            ControlUnit #(.EnableM(EnableM)) ControlUnitSecond
+            ControlUnit #(.EnableM(EnableM),.EnableZba(EnableZba && ZbaSecondLane)) ControlUnitSecond
             (.Instruction(IFIDInstructionSecond),
             .RegisterWriteEnable(DecodeSecondRegisterWriteEnable),
             .ALUDecodeMode(DecodeSecondALUMode),
@@ -610,7 +612,7 @@ module ROSCoreRV32IDualIssue #(
     generate
         if(PhysicalLanes==2)
         begin: WithSecondLane
-            ALU #(.Width(32)) ALUSecond
+            ALU #(.Width(32),.EnableZba(EnableZba && ZbaSecondLane)) ALUSecond
             (.OperandA(ExecuteSecondALUOperandA),
             .OperandB(ExecuteSecondALUOperandB),
             .Operation(IDEXSecondALUOperation),.Result(ExecuteSecondALUResult));
@@ -667,7 +669,7 @@ module ROSCoreRV32IDualIssue #(
 
     wire [31:0] ExecuteALUResult;
 
-    ALU #(.Width(32)) ALU
+    ALU #(.Width(32),.EnableZba(EnableZba)) ALU
     (.OperandA(ExecuteALUOperandA),.OperandB(ExecuteALUOperandB),
     .Operation(IDEXALUOperation),.Result(ExecuteALUResult));
 

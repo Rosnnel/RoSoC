@@ -7,10 +7,13 @@
 // Uso academico con atribucion: conservar este reconocimiento.
 // Si se modifica, identificar los cambios y su responsable.
 // Adaptacion del envoltorio de campana: interfaz generica sin pines de placa.
-// Conserva el SoC RV32IM dual, la liberacion sincronizada de reset y RX UART.
+// Expone las elaboraciones escalar y dual y conserva la liberacion sincronizada de reset y RX UART.
 
 module RoSoC_V7_Embebido #(
-    parameter SysClk = 50000000
+    parameter SysClk = 50000000,
+    parameter PhysicalLanes = 2,
+    parameter EnableZba = 1,
+    parameter ZbaSecondLane = 1
 )
 (clk,reset,GPIO,UART0RX,UART0TX,UART1RX,UART1TX,DOUT,CS_n,SCLK,DIN,
  PWMOut,SPIMISO,SPIMOSI,SPICS,SPISCLK,TrapValid,I2CSCL,I2CSDA);
@@ -96,7 +99,8 @@ module RoSoC_V7_Embebido #(
     RoSoC_V7 #(
         .SysClk(SysClk),
         .EnableM(1),
-        .PhysicalLanes(2),
+        .PhysicalLanes(PhysicalLanes),
+        .EnableZba(EnableZba),.ZbaSecondLane(ZbaSecondLane),
         .InstructionDepth(4096),
         .DataDepth(8192),
         .InstructionFileEven("program/instructions_even.mem"),

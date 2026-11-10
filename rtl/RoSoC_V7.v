@@ -22,7 +22,9 @@ module RoSoC_V7 #(
     parameter EarlyBranchResolution = 1,
     parameter BranchInSecondLane = 1,
     parameter RedirectPairCache = 1,
-    parameter RedirectCacheIndexBits = 3
+    parameter RedirectCacheIndexBits = 3,
+    parameter EnableZba = 1,
+    parameter ZbaSecondLane = 1
 )
 (clk,reset,GPIOInput,GPIOOutput,GPIODirection,UART0RX,UART0TX,UART1RX,UART1TX,
  DOUT,CS_n,SCLK,DIN,
@@ -81,6 +83,7 @@ module RoSoC_V7 #(
     ROSCoreRV32IDualIssue #(
     .EnableM(EnableM),
     .PhysicalLanes(PhysicalLanes),
+    .EnableZba(EnableZba),.ZbaSecondLane(ZbaSecondLane),
     .EarlyLoadForward(EarlyLoadForward),
     .FetchDuringMemoryWait(FetchDuringMemoryWait),
     .EarlyBranchResolution(EarlyBranchResolution),
