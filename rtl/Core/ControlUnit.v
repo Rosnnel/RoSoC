@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-module ControlUnit #(parameter EnableM=0)
+module ControlUnit #(parameter EnableM=0, parameter EnableZba=0)
 (Instruction, RegisterWriteEnable, ALUDecodeMode,
 ALUOperandASelect, ALUOperandBSelect, WriteBackSourceSelect, MemoryReadRequest,
 MemoryWriteRequest, MemoryAccessSize, LoadUnsigned, NextPCOperation,
@@ -53,6 +53,16 @@ InstructionValid, EnvironmentCall, Breakpoint);
                         begin
                             InstructionValid = 1'b1;
                             RegisterWriteEnable = 1'b1;
+                        end
+                    end
+                    7'b0010000: // Zba RV32: dos registros, resultado entero.
+                    begin
+                        if(EnableZba && ((Funct3 == 3'b010) ||
+                           (Funct3 == 3'b100) || (Funct3 == 3'b110)))
+                        begin
+                            InstructionValid = 1'b1;
+                            RegisterWriteEnable = 1'b1;
+                            ALUDecodeMode = 3'b101;
                         end
                     end
                     7'b0000001: // M: result comes from the shared MDU.

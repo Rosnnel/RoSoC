@@ -41,6 +41,15 @@ module ALUDecoder(DecodeMode, Funct3, Funct7, ALUOperation);
             end
             3'b011: ALUOperation = 4'b0000; // ADD
             3'b100: ALUOperation = 4'b1011; // Pass Operand B
+            3'b101: // Zba, habilitada por ControlUnit.
+            begin
+                case(Funct3)
+                    3'b010: ALUOperation = 4'b1100; // SH1ADD
+                    3'b100: ALUOperation = 4'b1101; // SH2ADD
+                    3'b110: ALUOperation = 4'b1110; // SH3ADD
+                    default: ALUOperation = 4'b0000;
+                endcase
+            end
             default: ALUOperation = 4'b0000;
         endcase
     end
