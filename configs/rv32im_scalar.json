@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "rv32im_scalar",
+  "physical_lanes": 1,
+  "extensions": {
+    "M": true,
+    "Zba": false
+  },
+  "second_lane": {
+    "Zba": false
+  }
+}
