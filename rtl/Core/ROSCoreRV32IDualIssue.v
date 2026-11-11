@@ -18,10 +18,13 @@ module ROSCoreRV32IDualIssue #(
     parameter FetchDuringMemoryWait=1,
     parameter EarlyBranchResolution=1,
     parameter BranchInSecondLane=1,
+    // Alias historicos. Los parametros de replay al final son la interfaz actual.
     parameter RedirectPairCache=1,
     parameter RedirectCacheIndexBits=3,
     parameter EnableZba=1,
-    parameter ZbaSecondLane=1
+    parameter ZbaSecondLane=1,
+    parameter EnableRedirectReplay=RedirectPairCache,
+    parameter RedirectReplayIndexBits=RedirectCacheIndexBits
 )(
     clk,
     reset,
@@ -110,7 +113,7 @@ module ROSCoreRV32IDualIssue #(
     // A small read-only instruction-pair replay cache shortens repeated
     // branch-target refill. Lookup starts from a registered redirected PC,
     // never from the EX target-adder output in the same cycle.
-    localparam RedirectCacheEntries=(1<<RedirectCacheIndexBits);
+    localparam RedirectCacheEntries=(1<<RedirectReplayIndexBits);
     reg [RedirectCacheEntries-1:0] RedirectCacheValid;
     reg [31:0] RedirectCacheTag [0:RedirectCacheEntries-1];
     reg [31:0] RedirectCacheFirst [0:RedirectCacheEntries-1];
@@ -118,9 +121,9 @@ module ROSCoreRV32IDualIssue #(
     reg RedirectCacheErrorFirst [0:RedirectCacheEntries-1];
     reg RedirectCacheErrorSecond [0:RedirectCacheEntries-1];
     reg RedirectLookupPending;
-    wire [RedirectCacheIndexBits-1:0] RedirectCacheIndex=
-                                  FetchPC[RedirectCacheIndexBits+1:2];
-    wire RedirectCacheHit=RedirectPairCache && RedirectLookupPending &&
+    wire [RedirectReplayIndexBits-1:0] RedirectCacheIndex=
+                                  FetchPC[RedirectReplayIndexBits+1:2];
+    wire RedirectCacheHit=EnableRedirectReplay && RedirectLookupPending &&
          RedirectCacheValid[RedirectCacheIndex] &&
          (RedirectCacheTag[RedirectCacheIndex]==FetchPC);
     wire IFIDValid=(FetchQueueCount!=3'd0);

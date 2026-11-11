@@ -21,10 +21,13 @@ module RoSoC_V7 #(
     parameter FetchDuringMemoryWait = 1,
     parameter EarlyBranchResolution = 1,
     parameter BranchInSecondLane = 1,
+    // Alias historicos. Los parametros de replay al final son la interfaz actual.
     parameter RedirectPairCache = 1,
     parameter RedirectCacheIndexBits = 3,
     parameter EnableZba = 1,
-    parameter ZbaSecondLane = 1
+    parameter ZbaSecondLane = 1,
+    parameter EnableRedirectReplay = RedirectPairCache,
+    parameter RedirectReplayIndexBits = RedirectCacheIndexBits
 )
 (clk,reset,GPIOInput,GPIOOutput,GPIODirection,UART0RX,UART0TX,UART1RX,UART1TX,
  DOUT,CS_n,SCLK,DIN,
@@ -88,8 +91,8 @@ module RoSoC_V7 #(
     .FetchDuringMemoryWait(FetchDuringMemoryWait),
     .EarlyBranchResolution(EarlyBranchResolution),
     .BranchInSecondLane(BranchInSecondLane),
-    .RedirectPairCache(RedirectPairCache),
-    .RedirectCacheIndexBits(RedirectCacheIndexBits)) CORE
+    .EnableRedirectReplay(EnableRedirectReplay),
+    .RedirectReplayIndexBits(RedirectReplayIndexBits)) CORE
     (.clk(clk),.reset(reset),.InstructionRequest(InstructionRequest),
     .InstructionAddress(InstructionAddress),.InstructionData(InstructionData),
     .InstructionDataSecond(InstructionDataSecond),
