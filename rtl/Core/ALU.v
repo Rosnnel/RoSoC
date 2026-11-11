@@ -1,10 +1,25 @@
 `timescale 1ns / 1ps
 
-module ALU #(parameter Width = 32, parameter EnableZba = 0)(OperandA, OperandB, Operation, Result);
+module ALU #(parameter Width = 32, parameter EnableZba = 0, parameter EnableZbb = 0)(OperandA, OperandB, Operation, Result, ZbbOperation);
 
     input [Width-1:0] OperandA, OperandB;
     input [3:0] Operation;
+    input [4:0] ZbbOperation;
     output reg [Width-1:0] Result;
+
+    wire [31:0] ZbbResult;
+    generate
+        if(EnableZbb)
+        begin: WithZbb
+            BitManipBasicUnit Zbb
+            (.OperandA(OperandA),.OperandB(OperandB),
+            .Operation(ZbbOperation),.Result(ZbbResult));
+        end
+        else
+        begin: WithoutZbb
+            assign ZbbResult=32'b0;
+        end
+    endgenerate
 
     wire [Width-1:0] ZbaResult;
 
@@ -37,6 +52,7 @@ module ALU #(parameter Width = 32, parameter EnableZba = 0)(OperandA, OperandB, 
             4'b1010: Result = OperandA; // PASS A
             4'b1011: Result = OperandB; // PASS B
             4'b1100,4'b1101,4'b1110: Result = ZbaResult;
+            4'b1111: Result = ZbbResult;
             default: Result = {Width{1'b0}};
         endcase
     end

@@ -1,10 +1,10 @@
 `timescale 1ns / 1ps
 
-module ControlUnit #(parameter EnableM=0, parameter EnableZba=0)
+module ControlUnit #(parameter EnableM=0, parameter EnableZba=0, parameter EnableZbb=0)
 (Instruction, RegisterWriteEnable, ALUDecodeMode,
 ALUOperandASelect, ALUOperandBSelect, WriteBackSourceSelect, MemoryReadRequest,
 MemoryWriteRequest, MemoryAccessSize, LoadUnsigned, NextPCOperation,
-InstructionValid, EnvironmentCall, Breakpoint);
+InstructionValid, EnvironmentCall, Breakpoint,ZbbOperation,ZbbUsesSource2);
 
     input [31:0] Instruction;
     output reg RegisterWriteEnable, WriteBackSourceSelect;
@@ -13,6 +13,14 @@ InstructionValid, EnvironmentCall, Breakpoint);
     output reg [2:0] ALUDecodeMode;
     output reg [1:0] ALUOperandASelect, ALUOperandBSelect, MemoryAccessSize;
     output reg [3:0] NextPCOperation;
+
+    output [4:0] ZbbOperation;
+    output ZbbUsesSource2;
+    wire ZbbValid;
+
+    ZbbDecoder #(.EnableZbb(EnableZbb)) ZbbDecoder
+    (.Instruction(Instruction),.Valid(ZbbValid),.Operation(ZbbOperation),
+    .UsesSource2(ZbbUsesSource2));
 
     wire [6:0] OpCode = Instruction[6:0];
     wire [2:0] Funct3 = Instruction[14:12];
@@ -284,6 +292,15 @@ InstructionValid, EnvironmentCall, Breakpoint);
                 InstructionValid = 1'b0;
             end
         endcase
+        if(ZbbValid)
+        begin
+            InstructionValid=1'b1;
+            RegisterWriteEnable=1'b1;
+            ALUDecodeMode=3'b110;
+            ALUOperandASelect=2'b00;
+            ALUOperandBSelect=(OpCode==7'b0010011) ? 2'b01 : 2'b00;
+        end
+
     end
 
 endmodule

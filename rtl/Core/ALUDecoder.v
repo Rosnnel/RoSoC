@@ -50,6 +50,7 @@ module ALUDecoder(DecodeMode, Funct3, Funct7, ALUOperation);
                     default: ALUOperation = 4'b0000;
                 endcase
             end
+            3'b110: ALUOperation = 4'b1111; // Zbb, selector dedicado registrado.
             default: ALUOperation = 4'b0000;
         endcase
     end
