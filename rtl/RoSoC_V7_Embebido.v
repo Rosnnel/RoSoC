@@ -14,7 +14,9 @@ module RoSoC_V7_Embebido #(
     parameter PhysicalLanes = 2,
     parameter EnableZba = 1,
     parameter ZbaSecondLane = 1,
-    parameter EnableM = 1
+    parameter EnableM = 1,
+    parameter EnableZbb = 0,
+    parameter ZbbSecondLane = 1
 )
 (clk,reset,GPIO,UART0RX,UART0TX,UART1RX,UART1TX,DOUT,CS_n,SCLK,DIN,
  PWMOut,SPIMISO,SPIMOSI,SPICS,SPISCLK,TrapValid,I2CSCL,I2CSDA);
@@ -101,6 +103,7 @@ module RoSoC_V7_Embebido #(
         .SysClk(SysClk),
         .EnableM(EnableM),
         .PhysicalLanes(PhysicalLanes),
+        .EnableZbb(EnableZbb),.ZbbSecondLane(ZbbSecondLane),
         .EnableZba(EnableZba),.ZbaSecondLane(ZbaSecondLane),
         .InstructionDepth(4096),
         .DataDepth(8192),

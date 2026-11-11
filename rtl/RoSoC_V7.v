@@ -27,7 +27,9 @@ module RoSoC_V7 #(
     parameter EnableZba = 1,
     parameter ZbaSecondLane = 1,
     parameter EnableRedirectReplay = RedirectPairCache,
-    parameter RedirectReplayIndexBits = RedirectCacheIndexBits
+    parameter RedirectReplayIndexBits = RedirectCacheIndexBits,
+    parameter EnableZbb = 0,
+    parameter ZbbSecondLane = 1
 )
 (clk,reset,GPIOInput,GPIOOutput,GPIODirection,UART0RX,UART0TX,UART1RX,UART1TX,
  DOUT,CS_n,SCLK,DIN,
@@ -86,7 +88,8 @@ module RoSoC_V7 #(
     ROSCoreRV32IDualIssue #(
     .EnableM(EnableM),
     .PhysicalLanes(PhysicalLanes),
-    .EnableZba(EnableZba),.ZbaSecondLane(ZbaSecondLane),
+    .EnableZbb(EnableZbb),.ZbbSecondLane(ZbbSecondLane),
+        .EnableZba(EnableZba),.ZbaSecondLane(ZbaSecondLane),
     .EarlyLoadForward(EarlyLoadForward),
     .FetchDuringMemoryWait(FetchDuringMemoryWait),
     .EarlyBranchResolution(EarlyBranchResolution),

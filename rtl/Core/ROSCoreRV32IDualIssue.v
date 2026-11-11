@@ -24,7 +24,9 @@ module ROSCoreRV32IDualIssue #(
     parameter EnableZba=1,
     parameter ZbaSecondLane=1,
     parameter EnableRedirectReplay=RedirectPairCache,
-    parameter RedirectReplayIndexBits=RedirectCacheIndexBits
+    parameter RedirectReplayIndexBits=RedirectCacheIndexBits,
+    parameter EnableZbb=0,
+    parameter ZbbSecondLane=1
 )(
     clk,
     reset,
@@ -136,6 +138,11 @@ module ROSCoreRV32IDualIssue #(
                 FetchQueueInstruction[FetchSecondIndex];
     wire IFIDInstructionErrorSecond=FetchQueueError[FetchSecondIndex];
 
+    wire [2:0] DecodeALUMode,DecodeSecondALUMode;
+    wire [4:0] DecodeZbbOperation,DecodeSecondZbbOperation;
+    wire DecodeZbbUsesSource2,DecodeSecondZbbUsesSource2;
+    reg [4:0] IDEXZbbOperation,IDEXSecondZbbOperation;
+
     reg IDEXValid;
     reg [31:0] IDEXPC,IDEXInstruction;
     reg [31:0] IDEXSourceData1,IDEXSourceData2;
@@ -227,7 +234,8 @@ module ROSCoreRV32IDualIssue #(
     wire [2:0] DecodeFunct3=IFIDInstruction[14:12];
     wire [6:0] DecodeFunct7=IFIDInstruction[31:25];
     wire [4:0] DecodeSourceRegister1=IFIDInstruction[19:15];
-    wire [4:0] DecodeSourceRegister2=IFIDInstruction[24:20];
+    wire [4:0] DecodeSourceRegister2=(EnableZbb && DecodeALUMode==3'b110 && !DecodeZbbUsesSource2) ?
+                5'b0 : IFIDInstruction[24:20];
     wire [4:0] DecodeDestinationRegister=IFIDInstruction[11:7];
 
     wire [31:0] DecodeImmediateI,DecodeImmediateS,DecodeImmediateB;
@@ -242,13 +250,13 @@ module ROSCoreRV32IDualIssue #(
     wire DecodeMemoryReadRequest,DecodeMemoryWriteRequest;
     wire DecodeLoadUnsigned,DecodeInstructionValid;
     wire DecodeEnvironmentCall,DecodeBreakpoint;
-    wire [2:0] DecodeALUMode;
     wire [1:0] DecodeALUOperandASelect,DecodeALUOperandBSelect;
     wire [1:0] DecodeMemoryAccessSize;
     wire [3:0] DecodeNextPCOperation;
 
-    ControlUnit #(.EnableM(EnableM),.EnableZba(EnableZba)) ControlUnit
+    ControlUnit #(.EnableM(EnableM),.EnableZba(EnableZba),.EnableZbb(EnableZbb)) ControlUnit
     (.Instruction(IFIDInstruction),
+    .ZbbOperation(DecodeZbbOperation),.ZbbUsesSource2(DecodeZbbUsesSource2),
     .RegisterWriteEnable(DecodeRegisterWriteEnable),
     .ALUDecodeMode(DecodeALUMode),
     .ALUOperandASelect(DecodeALUOperandASelect),
@@ -323,7 +331,8 @@ module ROSCoreRV32IDualIssue #(
     wire [2:0] DecodeSecondFunct3=IFIDInstructionSecond[14:12];
     wire [6:0] DecodeSecondFunct7=IFIDInstructionSecond[31:25];
     wire [4:0] DecodeSecondSourceRegister1=IFIDInstructionSecond[19:15];
-    wire [4:0] DecodeSecondSourceRegister2=IFIDInstructionSecond[24:20];
+    wire [4:0] DecodeSecondSourceRegister2=(EnableZbb && ZbbSecondLane && DecodeSecondALUMode==3'b110 && !DecodeSecondZbbUsesSource2) ?
+                5'b0 : IFIDInstructionSecond[24:20];
     wire [4:0] DecodeSecondDestinationRegister=IFIDInstructionSecond[11:7];
     wire [31:0] DecodeSecondImmediateI,DecodeSecondImmediateB;
     wire [31:0] DecodeSecondImmediateU;
@@ -348,15 +357,16 @@ module ROSCoreRV32IDualIssue #(
     wire DecodeSecondMemoryReadRequest,DecodeSecondMemoryWriteRequest;
     wire DecodeSecondInstructionValid;
     wire DecodeSecondEnvironmentCall,DecodeSecondBreakpoint;
-    wire [2:0] DecodeSecondALUMode;
     wire [1:0] DecodeSecondALUOperandASelect,DecodeSecondALUOperandBSelect;
     wire [3:0] DecodeSecondNextPCOperation,DecodeSecondALUOperation;
 
     generate
         if(PhysicalLanes==2)
         begin: WithSecondDecode
-            ControlUnit #(.EnableM(EnableM),.EnableZba(EnableZba && ZbaSecondLane)) ControlUnitSecond
+            ControlUnit #(.EnableM(EnableM),.EnableZba(EnableZba && ZbaSecondLane),
+            .EnableZbb(EnableZbb && ZbbSecondLane)) ControlUnitSecond
             (.Instruction(IFIDInstructionSecond),
+            .ZbbOperation(DecodeSecondZbbOperation),.ZbbUsesSource2(DecodeSecondZbbUsesSource2),
             .RegisterWriteEnable(DecodeSecondRegisterWriteEnable),
             .ALUDecodeMode(DecodeSecondALUMode),
             .ALUOperandASelect(DecodeSecondALUOperandASelect),
@@ -377,6 +387,8 @@ module ROSCoreRV32IDualIssue #(
         end
         else
         begin: WithoutSecondDecode
+            assign DecodeSecondZbbOperation=5'b0;
+            assign DecodeSecondZbbUsesSource2=1'b0;
             assign DecodeSecondRegisterWriteEnable=1'b0;
             assign DecodeSecondMemoryReadRequest=1'b0;
             assign DecodeSecondMemoryWriteRequest=1'b0;
@@ -615,10 +627,12 @@ module ROSCoreRV32IDualIssue #(
     generate
         if(PhysicalLanes==2)
         begin: WithSecondLane
-            ALU #(.Width(32),.EnableZba(EnableZba && ZbaSecondLane)) ALUSecond
+            ALU #(.Width(32),.EnableZba(EnableZba && ZbaSecondLane),
+            .EnableZbb(EnableZbb && ZbbSecondLane)) ALUSecond
             (.OperandA(ExecuteSecondALUOperandA),
             .OperandB(ExecuteSecondALUOperandB),
-            .Operation(IDEXSecondALUOperation),.Result(ExecuteSecondALUResult));
+            .Operation(IDEXSecondALUOperation),.ZbbOperation(IDEXSecondZbbOperation),
+            .Result(ExecuteSecondALUResult));
         end
         else
         begin: WithoutSecondLane
@@ -672,9 +686,9 @@ module ROSCoreRV32IDualIssue #(
 
     wire [31:0] ExecuteALUResult;
 
-    ALU #(.Width(32),.EnableZba(EnableZba)) ALU
+    ALU #(.Width(32),.EnableZba(EnableZba),.EnableZbb(EnableZbb)) ALU
     (.OperandA(ExecuteALUOperandA),.OperandB(ExecuteALUOperandB),
-    .Operation(IDEXALUOperation),.Result(ExecuteALUResult));
+    .Operation(IDEXALUOperation),.ZbbOperation(IDEXZbbOperation),.Result(ExecuteALUResult));
 
     // EX captures qualified older bypass operands exactly once. The MDU
     // registers those operands before multiplication/division; its live
@@ -975,6 +989,8 @@ module ROSCoreRV32IDualIssue #(
             FetchQueueCount<=3'b0;
             RedirectLookupPending<=1'b0;
 
+            IDEXZbbOperation<=5'b0;
+            IDEXSecondZbbOperation<=5'b0;
             IDEXValid<=1'b0;
             IDEXPC<=32'b0;
             IDEXInstruction<=32'h0000_0013;
@@ -1150,6 +1166,7 @@ module ROSCoreRV32IDualIssue #(
                 IDEXALUOperandASelect<=DecodeALUOperandASelect;
                 IDEXALUOperandBSelect<=DecodeALUOperandBSelect;
                 IDEXALUOperation<=DecodeALUOperation;
+                IDEXZbbOperation<=DecodeZbbOperation;
                 IDEXNextPCOperation<=DecodeNextPCOperation;
                 IDEXExceptionValid<=DecodeExceptionValid;
                 IDEXExceptionCause<=DecodeExceptionCause;
@@ -1171,6 +1188,7 @@ module ROSCoreRV32IDualIssue #(
                 IDEXSecondALUOperandASelect<=DecodeSecondALUOperandASelect;
                 IDEXSecondALUOperandBSelect<=DecodeSecondALUOperandBSelect;
                 IDEXSecondALUOperation<=DecodeSecondALUOperation;
+                IDEXSecondZbbOperation<=DecodeSecondZbbOperation;
                 IDEXSecondNextPCOperation<=DecodeSecondNextPCOperation;
                 IDEXSecondRegisterWriteEnable<=DecodeSecondRegisterWriteEnable;
                 IDEXSecondIsBranch<=PairSecondBranch;
