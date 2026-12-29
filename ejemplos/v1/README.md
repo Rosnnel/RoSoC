@@ -13,7 +13,7 @@ flowchart LR
 
 ## Reproducir el experimento
 
-Con Make e Icarus Verilog ejecuta `make test`. La simulación termina con `PASS RoSoC V1 GPIO=A53C timer=7`.
+Desde esta carpeta, con Make e Icarus Verilog, ejecuta `make test`. La simulación termina con `PASS RoSoC V1 GPIO=A53C timer=7`.
 
 | Módulo | Direcciones de V1 | Comprobación |
 |---|---|---|
@@ -24,4 +24,4 @@ Las direcciones están en hexadecimal y corresponden a la interfaz local del per
 
 El alcance de esta edición es la prueba aislada de dos módulos históricos. La integración de desarrollo permanece privada.
 
-Diseño de Rosnnel Moncada. [Licencia de estudio individual](LICENSE). La docencia institucional que requiera autorización tiene licencia de pago. El uso comercial se negocia aparte.
+Diseño de Rosnnel Moncada. [Licencia de estudio individual](../../LICENSE). La docencia institucional que requiera autorización tiene licencia de pago. El uso comercial se negocia aparte.

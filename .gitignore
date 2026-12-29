@@ -1,3 +1,8 @@
 build/
+builds/
+artifacts/
+__pycache__/
+*.pyc
 *.vcd
+*.fst
 .DS_Store
