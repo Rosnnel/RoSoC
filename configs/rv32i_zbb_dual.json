@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "rv32i_zbb_dual",
+  "physical_lanes": 2,
+  "extensions": {
+    "M": false,
+    "Zba": false,
+    "Zbb": true
+  },
+  "second_lane": {
+    "Zba": false,
+    "Zbb": true
+  }
+}
