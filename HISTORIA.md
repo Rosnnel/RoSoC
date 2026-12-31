@@ -1,8 +1,10 @@
 # Evolución de RoSoC hasta la versión 7, revisión 03
 
-El desarrollo de RoSCore se inició en agosto de 2025. La primera descripción RV32I que se conserva corresponde a febrero de 2026. Para seguir la evolución del sistema se tomaron como referencia las revisiones en las que se puede identificar el circuito utilizado y se separaron los cambios en el procesador de aquellos realizados en la interconexión y en los periféricos.
+Para que un programa pueda modificar el estado de una salida se requiere que el procesador ejecute la instrucción de escritura y que el dato llegue al circuito que controla el pin. El procesador, las memorias y los periféricos se interconectan para realizar este tipo de operaciones. Al implementarlos en un mismo circuito integrado se obtiene un sistema en un chip o SoC.
 
-Cada enlace abre la descripción correspondiente a la etapa indicada. En las primeras revisiones se conservan fuentes parciales. Las instrucciones de compilación y los resultados de las pruebas corresponden a la [edición configurable](README.md).
+El desarrollo del procesador RoSCore se inició en agosto de 2025 y la primera descripción que se conserva corresponde a febrero de 2026. En las copias de abril se puede seguir la incorporación de los accesos a los periféricos mediante direcciones de memoria y la primera versión numerada de RoSoC. El [ejemplo de V1](ejemplos/v1/README.md) permite comprobar cómo respondían el puerto digital y el temporizador a estos accesos.
+
+La tabla relaciona cada copia con la que se tomó como referencia para estudiar los cambios. La cantidad de archivos RTL comprende las descripciones disponibles para el sistema en cada etapa. En algunas de las primeras versiones solo se conservan fuentes parciales. Las pruebas descritas en la [edición configurable](README.md) corresponden a la revisión 03 de V7.
 
 | Fecha de la copia | Etapa | Archivos RTL | Referencia anterior |
 |---|---|---:|---|
@@ -29,17 +31,20 @@ Cada enlace abre la descripción correspondiente a la etapa indicada. En las pri
 
 ## Lectura del historial
 
-Al comparar las etapas V1 y V1 DSP se debe tener en cuenta que el desarrollo del filtro se realizó como una variante de la primera integración. De forma similar, para incorporar la extensión M se tomó como referencia la revisión 00C. En la tabla se identifican las copias conservadas que permiten hacer estas comparaciones. Las revisiones intermedias incompletas se omitieron.
+Un cambio en el sistema puede conservar las instrucciones que ejecuta el procesador y modificar la forma en que se atiende una solicitud de memoria. Por ejemplo, al comparar las revisiones 00A y 00B de V7 se observa la incorporación de una cola que conserva las escrituras pendientes en la memoria de datos.
 
-La etiqueta de cada etapa reúne los archivos correspondientes al finalizar la importación de sus módulos. Para observar la incorporación de la unidad de multiplicación y división y, posteriormente, la de las instrucciones de manipulación de bits, se pueden comparar las siguientes descripciones.
+En la tabla se pueden identificar también los desarrollos que se realizaron a partir de una versión anterior. Para incorporar el filtro de la variante de procesamiento digital de señales (V1 DSP) se partió de V1. Para incorporar la unidad de multiplicación y división de la revisión 01 de V7 se tomó como referencia la revisión 00C.
+
+La primera comparación que se presenta a continuación permite observar los cambios en el controlador del bus de datos. En las dos siguientes se comparan únicamente los archivos del procesador para identificar las modificaciones realizadas en las unidades aritméticas y de manipulación de bits.
 
 ```sh
+git diff --stat historia/v7-00A historia/v7-00B -- rtl/Bus
 git diff --stat historia/v7-00C historia/v7-01 -- rtl/Core
 git diff --stat historia/v7-02 historia/v7-03 -- rtl/Core
 git log --format="%as | %cs | %s" -- rtl
 ```
 
-Los commits identificados con [Archivo] reconstruyen cambios de las fuentes conservadas. La fecha de autor indica la referencia del archivo o del paquete de la etapa y la fecha de integración identifica cuándo se incorporó a Git. Las referencias históricas y sus README se organizaron durante la importación. Los cambios de documentación actuales tienen su fecha de edición.
+El último comando permite consultar las dos fechas asociadas a cada cambio. Los commits identificados con `[Archivo]` reconstruyen cambios de las fuentes conservadas. La fecha de autor indica la referencia del archivo o del paquete de la etapa y la fecha de integración identifica cuándo se incorporó a Git. Las referencias históricas y sus README se organizaron durante la importación. La documentación actual conserva su fecha de edición. Las revisiones intermedias incompletas se omitieron de la comparación.
 
 Para comparar las fuentes en sistemas que distinguen las mayúsculas se unificó el nombre de la carpeta Core. Se actualizaron los avisos de licencia en esta edición y se conservaron las atribuciones. Las fechas de los archivos no permiten determinar cuántas sesiones de trabajo se realizaron ni la fecha exacta en que se escribió cada línea.
 
