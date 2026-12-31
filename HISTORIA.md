@@ -1,10 +1,10 @@
 # Evolución de RoSoC hasta la versión 7, revisión 03
 
-Para que un programa pueda modificar el estado de una salida se requiere que el procesador ejecute la instrucción de escritura y que el dato llegue al circuito que controla el pin. El procesador, las memorias y los periféricos se interconectan para realizar este tipo de operaciones. Al implementarlos en un mismo circuito integrado se obtiene un sistema en un chip o SoC.
+RoSoC es un sistema de interconexión de unidades funcionales que integra el procesador RoSCore, las memorias y los periféricos. En esta cronología se puede seguir el desarrollo de las interfaces que permiten al procesador obtener las instrucciones, acceder a los datos e intercambiar información con dispositivos externos.
 
-El desarrollo del procesador RoSCore se inició en agosto de 2025 y la primera descripción que se conserva corresponde a febrero de 2026. En las copias de abril se puede seguir la incorporación de los accesos a los periféricos mediante direcciones de memoria y la primera versión numerada de RoSoC. El [ejemplo de V1](ejemplos/v1/README.md) permite comprobar cómo respondían el puerto digital y el temporizador a estos accesos.
+El desarrollo del núcleo se inició en agosto de 2025. Para estudiar el origen de la interconexión se incluyeron como antecedentes la copia de febrero de 2026 del primer RV32I y la de abril en la que se asignaron direcciones de memoria a los registros de los periféricos. De ese mismo mes se conserva la primera versión numerada de RoSoC. Su [puerto digital y su temporizador](ejemplos/v1/README.md) se pueden simular por separado.
 
-La tabla relaciona cada copia con la que se tomó como referencia para estudiar los cambios. La cantidad de archivos RTL comprende las descripciones disponibles para el sistema en cada etapa. En algunas de las primeras versiones solo se conservan fuentes parciales. Las pruebas descritas en la [edición configurable](README.md) corresponden a la revisión 03 de V7.
+La cantidad de archivos corresponde a las descripciones disponibles para cada sistema en la fecha de la copia. En las primeras revisiones se conservan fuentes parciales. La última columna identifica la referencia utilizada para comparar los cambios. Los bancos de prueba actuales se describen en [RoSoC V7.03](README.md).
 
 | Fecha de la copia | Etapa | Archivos RTL | Referencia anterior |
 |---|---|---:|---|
@@ -29,13 +29,13 @@ La tabla relaciona cada copia con la que se tomó como referencia para estudiar 
 | 2026-11-11 | [V7 · Base configurable](https://github.com/Rosnnel/RoSoC/tree/historia/v7-dse) | 62 | [v7-02](https://github.com/Rosnnel/RoSoC/tree/historia/v7-02) |
 | 2026-11-11 | [V7 03 · Zbb](https://github.com/Rosnnel/RoSoC/tree/historia/v7-03) | 64 | [v7-dse](https://github.com/Rosnnel/RoSoC/tree/historia/v7-dse) |
 
-## Lectura del historial
+## Cambios en la interconexión y en el procesador
 
-Un cambio en el sistema puede conservar las instrucciones que ejecuta el procesador y modificar la forma en que se atiende una solicitud de memoria. Por ejemplo, al comparar las revisiones 00A y 00B de V7 se observa la incorporación de una cola que conserva las escrituras pendientes en la memoria de datos.
+Al pasar de la revisión 00A a la 00B de V7 se incorporó una cola de escrituras entre el procesador y la memoria de datos. Para estudiar esta modificación conviene comparar los archivos del bus. Por otra parte, para identificar los cambios realizados al incorporar la unidad de multiplicación y división se deben comparar las descripciones del núcleo en las revisiones 00C y 01.
 
-En la tabla se pueden identificar también los desarrollos que se realizaron a partir de una versión anterior. Para incorporar el filtro de la variante de procesamiento digital de señales (V1 DSP) se partió de V1. Para incorporar la unidad de multiplicación y división de la revisión 01 de V7 se tomó como referencia la revisión 00C.
+Algunas variantes se desarrollaron a partir de una versión anterior. Es el caso de V1 DSP, para la cual se tomó como referencia la primera versión numerada al incorporar el filtro de procesamiento digital de señales.
 
-La primera comparación que se presenta a continuación permite observar los cambios en el controlador del bus de datos. En las dos siguientes se comparan únicamente los archivos del procesador para identificar las modificaciones realizadas en las unidades aritméticas y de manipulación de bits.
+El primer comando muestra los cambios realizados en la interfaz de memoria. Los dos siguientes permiten consultar por separado las modificaciones de las unidades funcionales del procesador.
 
 ```sh
 git diff --stat historia/v7-00A historia/v7-00B -- rtl/Bus

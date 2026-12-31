@@ -1,18 +1,14 @@
-# RoSoC V7 · Sistema en un chip basado en RoSCore
+# RoSoC V7.03
 
-Cuando se desea encender un indicador cada vez que el valor promedio de una señal de tensión supera un nivel de referencia, es necesario adquirir varias muestras de la señal, calcular su promedio y comparar el valor obtenido con la referencia. De acuerdo con el resultado de esta comparación se debe modificar el estado de la salida a la cual se encuentra conectado el indicador.
+RoSoC es un sistema de interconexión de unidades funcionales que permite integrar el procesador RoSCore con memorias, periféricos y unidades de procesamiento de señales en una misma FPGA. Su propósito es facilitar el diseño y el estudio de la arquitectura de un sistema en un chip (*System on Chip*, SoC).
 
-Al escribir el programa que realiza el cálculo se puede suponer inicialmente que los valores de las muestras se encuentran almacenados en una memoria. De igual forma, una vez realizada la comparación, se puede almacenar un uno o un cero para indicar si se superó el nivel de referencia. Al implementar el sistema se hace necesario establecer cómo se obtienen y se almacenan las muestras de tensión y de qué manera el resultado de la comparación permite encender o apagar el indicador.
+En [RoSCore](https://github.com/Rosnnel/RoSCore) se estudia cómo se ejecutan las instrucciones que conforman un programa. En [RoSoC](rtl/RoSoC_V7.v) se puede estudiar además cómo se comunican los circuitos que intervienen en su ejecución. Por ejemplo, al realizar la lectura de una muestra de un conversor analógico a digital, es posible seguir la solicitud desde que el procesador genera la dirección de lectura hasta que el dato entregado por el periférico se almacena en uno de los registros del procesador.
 
-Para representar cada muestra de tensión mediante un número se utiliza un conversor analógico a digital. Se requieren entonces dos circuitos, uno que reciba el dato entregado por el conversor y otro que permita modificar el estado de la señal que controla el indicador. Estos circuitos, mediante los cuales se intercambia información con el exterior, se denominan **periféricos**.
+Para realizar esta interconexión se definieron las interfaces mediante las cuales cada unidad recibe una solicitud, intercambia los datos e indica cuándo ha terminado de atenderla. De esta forma, un mismo procesador puede acceder a una memoria, configurar un temporizador o iniciar una transmisión serial utilizando las instrucciones de lectura y escritura de RISC-V.
 
-El circuito que interpreta y ejecuta las instrucciones del programa se denomina **procesador**. Para realizar la operación descrita, el procesador debe tener acceso a las memorias que contienen las instrucciones y los datos, así como a los periféricos. Cuando estos elementos y los circuitos que los interconectan se implementan en un mismo circuito integrado se obtiene un **sistema en un chip** o SoC, por sus siglas en inglés, *System on Chip*.
+## Arquitectura de RoSoC
 
-[RoSoC](rtl/RoSoC_V7.v) es un sistema en un chip que permite estudiar cómo se realizan la adquisición, el procesamiento y la entrega de información a partir de las instrucciones de un programa. Se utilizó Verilog para describir los circuitos y sus interconexiones, de manera que se pueda observar su funcionamiento en simulación antes de implementar el sistema en un dispositivo de lógica programable (FPGA). En la versión 7, revisión 03, se utiliza el [procesador RoSCore](https://github.com/Rosnnel/RoSCore) y se dispone, entre otros periféricos, de una interfaz para la adquisición de muestras de un conversor externo y de un puerto digital de 16 bits.
-
-## Organización del sistema
-
-Durante la ejecución de un programa se requiere leer de la memoria la instrucción que indica qué operación se va a realizar. Si mediante esa instrucción se solicita la lectura de un dato, se debe efectuar un segundo acceso para obtenerlo. En la figura se pueden distinguir las dos conexiones de RoSCore que permiten realizar estos accesos.
+En la versión 7, revisión 03, se dispone de dos conexiones entre el procesador y el resto del sistema. Por la primera se obtienen las instrucciones del programa. Por la segunda se realizan los accesos a la memoria de datos y a los registros de los periféricos. En la figura se muestra la distribución de las unidades funcionales a partir de estas dos interfaces.
 
 ```mermaid
 flowchart LR
@@ -26,30 +22,44 @@ flowchart LR
     A <--> M["Identificación y contadores"]
 ```
 
-La [memoria de instrucciones](rtl/Memory/DualIssueInstructionMemory.v) se dividió en dos bancos. En uno se almacenan las palabras que ocupan las posiciones pares y en el otro las que ocupan las posiciones impares. Como dos palabras consecutivas siempre pertenecen a bancos diferentes, se pueden leer simultáneamente aun cuando la primera de ellas se encuentre en una posición impar.
+La [memoria de instrucciones](rtl/Memory/DualIssueInstructionMemory.v) está organizada en dos bancos. En uno se almacenan las palabras que ocupan las posiciones pares y en el otro las que ocupan las posiciones impares. Como dos instrucciones consecutivas se encuentran en bancos diferentes, se pueden leer simultáneamente y suministrar a las dos vías de ejecución de RoSCore.
 
-Para leer o escribir un dato, el procesador suministra una dirección al [controlador del bus de datos](rtl/Bus/DataBusController.v). El bus reúne las señales mediante las cuales se indica la dirección, se transfieren los datos y se controla la operación. A partir de la dirección, el [decodificador](rtl/Bus/AddressDecoder.v) determina si el acceso corresponde a la memoria de datos (RAM) o a uno de los periféricos.
+En la interfaz de datos se utiliza un [controlador de bus](rtl/Bus/DataBusController.v). Cuando el procesador solicita una transferencia, el [decodificador de direcciones](rtl/Bus/AddressDecoder.v) selecciona la memoria de datos o el periférico al cual se dirige la solicitud. La forma en que se completa la transferencia depende de la unidad seleccionada.
 
-Cuando el acceso corresponde a la RAM se puede conservar temporalmente la información de una escritura en una [cola](rtl/Bus/RAMStoreQueue.v) mientras se actualiza la memoria. Si el programa lee esa misma posición antes de que finalice la escritura, se requiere tomar de la cola los bytes que ya se modificaron y de la memoria los que permanecen sin cambios. Cuando hay varias escrituras pendientes se utiliza el valor más reciente de cada byte.
+### Acceso a la memoria de datos
 
-Cuando la dirección corresponde a un periférico, la solicitud se transfiere al bus APB (*Advanced Peripheral Bus*). Una escritura puede dar inicio a una conversión analógica a digital o a la transmisión de un dato. Por esta razón, el orden en que se escriben los registros de configuración y de control incide directamente en la operación que realiza el periférico.
+Al ejecutar una instrucción de almacenamiento se dispone de la dirección, el dato y la indicación de cuáles de sus bytes se deben escribir. RoSoC conserva esta información en una [cola de escrituras](rtl/Bus/RAMStoreQueue.v) mientras se realiza la actualización de la memoria RAM.
 
-## Del resultado de una suma a las salidas de un puerto
+Si el procesador solicita la lectura de una palabra de la cual se acaba de modificar un solo byte, es posible que en la RAM aún se encuentre el valor anterior. En este caso se toma el byte modificado de la cola y se completa la palabra con los tres bytes restantes de la memoria. Si existen varias escrituras pendientes sobre el mismo byte se selecciona la más reciente.
 
-Para observar el efecto de una escritura sobre varios pines se puede presentar en las salidas el valor de la suma de las muestras antes de efectuar la división. En el ejemplo de RoSCore, al sumar 10, 20 y 30 se obtuvo 60. Para representar este dato en binario se utilizarán ocho de los pines de un puerto de entrada y salida de propósito general (GPIO). En RoSoC el [puerto digital](rtl/Peripherals/GPIO/GPIOModule.v) dispone de 16 pines. Como cada uno de ellos se puede utilizar como entrada o como salida, se requiere indicar inicialmente cuáles van a entregar el dato.
+### Interfaz de los periféricos
 
-Para ello se utilizan dos registros. Cada bit del primero determina el sentido de transferencia de uno de los pines. Al escribir un uno se configura el pin como salida y al escribir un cero se configura como entrada. En el segundo registro se escribe el valor que se desea presentar en los pines configurados como salidas.
+Para conectar los periféricos se utiliza el bus APB (*Advanced Peripheral Bus*). El [solicitante](rtl/Bus/APBRequester.v) establece la dirección, selecciona la unidad que debe atender la transferencia e indica si se va a realizar una lectura o una escritura. En cada unidad se dispone de una [interfaz](rtl/Bus/APBCompleter.v) que recibe la solicitud y devuelve la respuesta al bus.
 
-Para que el procesador pueda seleccionar uno de estos dos registros, a cada uno se le asigna una dirección dentro del [mapa de memoria](rtl/Bus/RoSoC_V7_MemoryMap.vh). De esta manera se puede utilizar la misma instrucción de almacenamiento que se emplea para escribir en la RAM. A esta forma de acceder a los periféricos se le conoce como entrada y salida mapeada en memoria.
+El puerto digital, los temporizadores y el generador PWM permiten leer o modificar señales y establecer intervalos de tiempo. Para la comunicación con otros dispositivos se dispone de dos interfaces UART, una SPI y una I²C. Por otra parte, la interfaz del conversor analógico a digital permite obtener las muestras directamente o después de procesarlas mediante un filtro CIC. Las operaciones de multiplicación y acumulación se pueden realizar en una unidad MAC conectada al mismo bus.
+
+La transferencia de un dato por el bus y la operación que se inicia en el periférico pueden tener duraciones diferentes. Al enviar una palabra por SPI, por ejemplo, la escritura del dato puede haber finalizado mientras aún se están transmitiendo sus bits. Para determinar cuándo termina la transmisión, el programa puede consultar el registro de estado del periférico.
+
+### Atención de eventos y excepciones
+
+En un sistema en un chip se puede incorporar también un controlador de interrupciones. Su función es recibir las solicitudes de atención de los periféricos y comunicarlas al procesador. De esta forma, una vez finalizada la transmisión, la interfaz serial puede solicitar la ejecución de una rutina de atención.
+
+En la V7.03 publicada, el programa consulta los registros de estado de los periféricos. El [controlador de excepciones de RoSCore](rtl/Core/PipelineExceptionController.v) conserva la causa de la excepción, la dirección de la instrucción y el valor asociado. Esta revisión no incorpora un controlador de interrupciones externas.
+
+## Acceso a una unidad funcional desde un programa
+
+En el [mapa de memoria](rtl/Bus/RoSoC_V7_MemoryMap.vh) se asigna una dirección a cada registro de los periféricos. Para estudiar la relación entre las direcciones que se utilizan en el programa y las señales de la interfaz APB se puede tomar como ejemplo el [puerto de entrada y salida de propósito general](rtl/Peripherals/GPIO/GPIOModule.v), denominado GPIO.
+
+El puerto cuenta con 16 pines y dos registros. En el primero se establece cuáles pines se utilizan como entradas y cuáles como salidas. En el segundo se escribe el dato que se desea presentar en las salidas. Al leer este último registro se obtiene el valor de las entradas y el dato almacenado para los pines configurados como salidas.
 
 | Registro | Dirección en el programa | Dirección de palabra APB |
 |---|---:|---:|
 | Dirección de los pines | `0x10040` | `0x4010` |
 | Datos del puerto | `0x10044` | `0x4011` |
 
-Las direcciones utilizadas en el programa se expresan en bytes. Como cada palabra de 32 bits ocupa cuatro bytes, al pasar de un registro al siguiente se incrementa la dirección en cuatro unidades. En esta implementación del bus APB se utiliza la dirección de la palabra, por lo cual el incremento es de una unidad.
+El procesador direcciona bytes, mientras que en la interfaz APB de RoSoC se direccionan palabras de 32 bits. Por esta razón, para seleccionar el siguiente registro se incrementa en cuatro la dirección que utiliza el programa y en una unidad la que recibe el periférico.
 
-En el siguiente fragmento en lenguaje ensamblador, `li` permite cargar un valor constante en un registro del procesador y `sw` permite escribir una palabra en la dirección indicada. Para estudiar el funcionamiento del puerto independientemente del cálculo se carga directamente el valor de la suma, 60 en decimal o `0x3C` en hexadecimal.
+En el siguiente fragmento se utiliza `t0` para conservar la dirección inicial del puerto y `t1` para el dato que se desea escribir. Al ejecutar `sw t1, 0(t0)` se escribe el contenido de `t1` en la dirección almacenada en `t0`. Al cambiar el desplazamiento de cero a cuatro se selecciona el siguiente registro del puerto.
 
 ```asm
 li t0, 0x10040
@@ -59,15 +69,11 @@ li t1, 0x3c
 sw t1, 4(t0)
 ```
 
-En este fragmento se utilizan dos registros del procesador, `t0` para conservar la dirección del puerto y `t1` para el dato que se va a escribir. La primera instrucción `sw` escribe `0xFF` en la dirección contenida en `t0`. De esta forma los ocho pines menos significativos quedan configurados como salidas y los ocho restantes como entradas. En la segunda instrucción `sw` se adicionan cuatro bytes a la dirección inicial para seleccionar el registro de datos. El valor de los ocho bits de salida, leídos del bit 7 al bit 0, corresponde entonces a `00111100`.
+Al escribir `0xFF` en el primer registro se configuran los ocho pines menos significativos como salidas y los restantes como entradas. Con la segunda escritura se presenta el valor hexadecimal `3C` en los ocho pines de salida. Al observar la simulación se puede identificar la primera transferencia por el cambio de `GPIODirection` a `0x00FF` y la segunda por el cambio de `GPIOOutput` a `0x003C`. Si se invierte el orden de las dos escrituras después del reinicio, cuando llega el dato los pines aún están configurados como entradas y el registro de salida conserva su valor inicial.
 
-En la simulación del [módulo superior](rtl/RoSoC_V7.v) se puede observar que con la primera escritura se modifica `GPIODirection` y con la segunda se modifica `GPIOOutput`. Si se invierte el orden de las dos escrituras después del reinicio, los pines aún se encuentran configurados como entradas cuando se intenta escribir el dato. En estas condiciones el módulo conserva el valor anterior del registro de salida.
+## Integración con RoSCore
 
-## Encendido del indicador a partir de la medida
-
-En la aplicación planteada inicialmente interesa conocer si el promedio supera el valor de referencia. Para indicar el resultado de esta comparación es suficiente utilizar un solo pin. Si se conecta un indicador que se enciende al recibir un uno en el bit menos significativo del puerto, se requiere escribir un uno cuando se supere la referencia y un cero en los demás casos.
-
-En el siguiente ejemplo se supone que ya se adquirieron las tres muestras. Para poder repetir el cálculo se cargan sus valores en los registros `x1`, `x2` y `x3` y se establece una referencia de 18 en `x9`. Se utiliza la extensión M del procesador, que permite realizar la división mediante la instrucción `div`.
+En el [ejemplo del procesador](https://github.com/Rosnnel/RoSCore) se calcula el promedio de tres muestras. Si se desea activar una salida cuando el promedio supera una referencia, el resultado de la comparación se puede escribir directamente en el puerto. El siguiente programa permite estudiar esta operación con valores conocidos, independientemente del instante en que se adquieren las muestras.
 
 ```asm
 li  x1, 10
@@ -87,43 +93,37 @@ sw  x12, 0(x11)
 sw  x10, 4(x11)
 ```
 
-Una vez realizada la división se obtiene 20 en `x8`. La instrucción `slt` almacena un uno en `x10` si el contenido de `x9` es menor que el de `x8`. Al escribir este resultado en el puerto se activa la salida. Si se cambia la referencia de 18 a 20, los dos datos que se comparan son iguales, por lo cual se escribe un cero y el indicador permanece apagado.
+Se utilizan las muestras 10, 20 y 30. Con la extensión M habilitada, la instrucción `div` permite calcular el cociente entero entre la suma y la cantidad de muestras. El valor obtenido en `x8` es 20. La instrucción `slt` escribe un uno en `x10` si la referencia almacenada en `x9` es menor que el promedio. Las dos últimas instrucciones de almacenamiento configuran el pin 0 como salida y le asignan el resultado de la comparación.
 
-En este ejemplo la división es exacta. Si la suma de las muestras no es múltiplo de tres, la instrucción `div` entrega el cociente entero. Esta característica se debe tener en cuenta cuando la diferencia entre el promedio y la referencia es inferior a una unidad.
+Con una referencia de 18 la salida se activa. Al cambiar la referencia a 20 los valores son iguales y la salida permanece en cero. En este caso la división es exacta. Cuando la suma no es múltiplo de tres se debe tener en cuenta que la comparación se realiza con el cociente entero.
 
-## Verificación del sistema
+## Simulación del sistema
 
-Los fragmentos anteriores ilustran la ejecución de un programa. Para comprobar también la adquisición de una muestra, el [banco de integración](tb/SoC/RoSoC_V7_IntegrationTB.v) simula la respuesta de un conversor externo. El valor suministrado es `0x0321`. Después de que el programa lee el dato a través del periférico, se comprueba que los doce bits menos significativos de la palabra almacenada en la RAM correspondan a la muestra enviada.
+El [banco de integración](tb/SoC/RoSoC_V7_IntegrationTB.v) utiliza un programa que accede a los periféricos y almacena en la RAM los datos leídos. Entre las 206 comprobaciones se verifica que la muestra `0x0321` suministrada por el modelo del conversor llegue a la memoria y que, al configurar los 16 pines del puerto como salidas y escribir unos en todos ellos, se lea `0x0000FFFF`.
 
-Para verificar la lectura del puerto digital, el programa configura los 16 pines como salidas, escribe unos en todos ellos, lee el registro de datos y almacena el valor leído en la RAM. Una de las 206 comprobaciones consiste en verificar que la palabra almacenada sea `0x0000FFFF`.
+El [banco de la cola de escrituras](tb/Bus/RAMStoreQueueBypassTB.v) permite comprobar la procedencia de cada byte de una lectura. En el [banco de doble emisión](tb/SoC/RoSoC_V7_DualIssueTB.v) se puede estudiar cómo se ejecuta un programa que combina operaciones aritméticas, saltos y accesos a memoria.
 
-Para estudiar qué ocurre si una lectura coincide con una escritura pendiente se puede consultar el [banco de la cola de escrituras](tb/Bus/RAMStoreQueueBypassTB.v). Por otra parte, el [banco de doble emisión](tb/SoC/RoSoC_V7_DualIssueTB.v) permite comparar las instrucciones que finalizan en un mismo ciclo con aquellas que se deben ejecutar por separado debido a que una requiere el resultado de la otra. En total se incluyen 33 bancos de prueba.
-
-## Configuración y simulación de RoSoC V7.03
-
-Para estudiar el efecto que tiene la organización del procesador sobre la ejecución de un programa se puede conservar la misma distribución de las memorias y los periféricos y cambiar la configuración de RoSCore. Los [dieciséis perfiles](configs/) permiten seleccionar una o dos vías de ejecución y combinar tres extensiones de RISC-V. La extensión M permite multiplicar y dividir, Zba facilita el cálculo de direcciones y Zbb incorpora operaciones de manipulación de bits.
-
-Se requieren Python 3.10 o posterior, Make e Icarus Verilog con `vvp`. Desde la raíz del repositorio se puede ejecutar la regresión completa con el siguiente comando.
+Para ejecutar las pruebas desde la raíz del repositorio se requieren Python 3.10 o posterior, Make e Icarus Verilog con `vvp`.
 
 ```sh
 make verify
 ```
 
-Se ejecutan los 33 bancos de prueba, se elabora el circuito correspondiente a cada uno de los dieciséis perfiles y se comprueban por separado el puerto digital y el temporizador de la primera versión. Las direcciones de estos dos periféricos en V1 son diferentes de las que se utilizan en el ejemplo de V7. Para realizar únicamente la simulación de los bancos se utiliza `make test` y para verificar la generación de los perfiles se utiliza `make matrix`. La elaboración de los perfiles permite comprobar las conexiones y los parámetros. La frecuencia máxima de operación depende de la implementación en la FPGA seleccionada.
+Se ejecutan los 33 bancos de prueba, se elaboran los [dieciséis perfiles](configs/) y se simulan por separado los [periféricos de la primera versión](ejemplos/v1/README.md). En V1 se utilizaban otras direcciones para el puerto y el temporizador. Los comandos `make test` y `make matrix` permiten ejecutar los bancos y elaborar los perfiles por separado.
 
-Para generar el sistema con un procesador de dos vías y las tres extensiones habilitadas se utiliza el [archivo de selección](configs/rv32im_zba_zbb_dual.json).
+## Generación de una configuración
+
+Se puede modificar la configuración del procesador conservando la misma interconexión de las memorias y los periféricos. A modo de ejemplo, el [perfil de dos vías con M, Zba y Zbb](configs/rv32im_zba_zbb_dual.json) habilita las instrucciones de multiplicación y división, generación de direcciones y manipulación de bits.
 
 ```sh
 python3 tools/configure.py configs/rv32im_zba_zbb_dual.json --output builds/ejemplo
 python3 tools/configure.py --verify builds/ejemplo
 ```
 
-El directorio de salida debe ser nuevo. En él se generan el módulo `RoSoCConfigured.v`, la lista de fuentes, las opciones de compilación y el registro de la configuración. Al cambiar de perfil se debe utilizar otro directorio para conservar los resultados anteriores. El parámetro `EnableZbb` del módulo original vale cero por defecto. El perfil seleccionado habilita explícitamente esta extensión.
+En un directorio de salida nuevo se generan el módulo `RoSoCConfigured.v`, la lista de fuentes, las opciones de compilación y el registro de la configuración. En este perfil se habilita explícitamente `EnableZbb`, cuyo valor por defecto en el módulo original es cero. La elaboración comprueba los parámetros y las conexiones. La frecuencia máxima de operación depende de la implementación en la FPGA.
 
-## Versiones y condiciones de uso
+La [evolución de RoSoC](HISTORIA.md) reúne las versiones anteriores a la revisión identificada con la etiqueta `v7.03`. Para comprobar los catorce módulos y la cabecera de eventos que se comparten con RoSCore se incluye el archivo [NUCLEO.sha256](NUCLEO.sha256). En macOS se utiliza `shasum -a 256 -c NUCLEO.sha256` y en Linux `sha256sum -c NUCLEO.sha256`.
 
-La [evolución de las versiones](HISTORIA.md) permite comparar las descripciones conservadas desde el primer RV32I. La etiqueta `v7.03` identifica la revisión configurable. El archivo [NUCLEO.sha256](NUCLEO.sha256) contiene las huellas de los catorce módulos del procesador y de la cabecera de eventos que comparten ambos repositorios. En macOS se pueden comprobar con `shasum -a 256 -c NUCLEO.sha256` y en Linux con `sha256sum -c NUCLEO.sha256`.
-
-[Ejercicio de periféricos de V1](ejemplos/v1/README.md) · [Portafolio de proyectos](https://github.com/Rosnnel/Portafolio)
+[Portafolio de proyectos](https://github.com/Rosnnel/Portafolio)
 
 Diseño y desarrollo de Rosnnel Moncada. La [licencia de estudio individual](LICENSE) permite estudiar y modificar en privado el material propio de esta edición. La docencia institucional que requiera autorización se ofrece mediante licencia de pago. El uso comercial se acuerda por separado. Se respetan los permisos concedidos previamente y las condiciones de los módulos publicados de forma independiente.
